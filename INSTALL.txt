@@ -13,7 +13,7 @@ reader are included. No separate runtime installation is needed.
 This build is locally signed (ad hoc). It is not signed with an Apple
 Developer ID or notarized by Apple. macOS may block a downloaded copy.
 
-The Documentation folder contains the user guide, license and source code.
+The Documentation folder contains the PDF and text guides, license and source code.
 
 Christer Törnkvist
 Christer@borgasundsfotografiska.se

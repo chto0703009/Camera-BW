@@ -21,6 +21,7 @@ camerabw/__init__.py
 camerabw/exposure.py
 contact_window.py
 contacts.py
+docs/Camera-BW-User-Guide.pdf
 histogram.py
 main.py
 package_dmg.py

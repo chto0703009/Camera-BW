@@ -2,11 +2,19 @@
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
-[Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
+[PDF guide](docs/Camera-BW-User-Guide.pdf) · [Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
 
 Open the disk image and drag Camera-BW into Applications. When running from source, follow the Python setup guide. The packaged app includes its runtime.
 
 Supported filename extensions include CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. The actual file must decode to an RGGB Bayer mosaic. A matching extension alone does not guarantee camera support.
+
+## Photographing the negative
+
+Frame slightly wider than the exposed image. Keep a clean strip of clear developed film in view for the film base plus fog (FB+F) measurement. Including all four edges also helps the app straighten and crop the image.
+
+If no clean border is visible, photograph clear, unexposed film from the same developed roll separately. Cover the central half of the frame with clear film. Keep the camera, image size, lighting, ISO, aperture and shutter speed unchanged. Load that RAW with **Open separate FB+F RAW…**.
+
+A VALOI holder and a CS-LITE set to white light are one example. The exact lamp is optional. Use even, stable illumination and keep the film flat and parallel to the camera sensor.
 
 ## Resize and full screen
 
@@ -39,7 +47,7 @@ If only three edges are visible, the app leaves a small margin on the fourth sid
 
 ## Interactive histogram
 
-After selecting FB+F, drag the handles below the preview. Black sets the shadow cutoff, white sets the highlight cutoff, and gray selects the density rendered as 50% gray. Drag gray left to brighten midtones or right to darken them. Double-click gray to reset the exponent to 1. The sliders and handles stay synchronized.
+After selecting FB+F, drag the handles below the preview. Black sets the shadow cutoff, white sets the highlight cutoff, and gray selects the density rendered as 50% gray. Drag gray left to brighten midtones or right to darken them. Double-click gray to reset the exponent to 1. The sidebar follows the histogram from left to right. **Black point** is at the top, **Midtone exponent** in the middle and **White point** at the bottom. The sliders and handles stay synchronized.
 
 The histogram shows the current crop before tonal adjustments. Counts use a square-root scale to reveal smaller peaks. Values beyond the displayed range are grouped at the ends. Shaded areas show clipped tones.
 
