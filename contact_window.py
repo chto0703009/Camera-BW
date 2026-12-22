@@ -29,7 +29,9 @@ class ContactWindow(NSObject):
         self.stop=Event()
         self.win=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             box(0,0,1032,680),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|
-            A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
+            A.NSWindowStyleMaskMiniaturizable|A.NSWindowStyleMaskResizable,A.NSBackingStoreBuffered,False)
+        self.win.setCollectionBehavior_(A.NSWindowCollectionBehaviorFullScreenPrimary)
+        self.win.setContentMinSize_((1032,620))
         self.win.setTitle_("Camera-BW  ·  Contact sheet")
         self.win.setReleasedWhenClosed_(False)
         self.win.setDelegate_(self)
@@ -73,8 +75,31 @@ class ContactWindow(NSObject):
         self.choice=label("Select a preview to open its original RAW.",357,16,448,13,True)
         self.convert=button("Open for conversion","convert",809,14,213)
         self.convert.setKeyEquivalent_("\r")
+        for v in self.win.contentView().subviews():
+            x,y=v.frame().origin
+            if y>=637:
+                mask=A.NSViewMinYMargin
+                if v==self.heading:
+                    mask|=A.NSViewWidthSizable
+                elif x>=589:
+                    mask|=A.NSViewMinXMargin
+                v.setAutoresizingMask_(mask)
+        self.msg.setAutoresizingMask_(A.NSViewWidthSizable)
+        self.choice.setAutoresizingMask_(A.NSViewWidthSizable)
+        self.convert.setAutoresizingMask_(A.NSViewMinXMargin)
         self.win.center()
         self.refresh()
+
+    def windowDidResize_(self,notification):
+        if not hasattr(self,"tiles"):
+            return
+        width,height=self.win.contentView().bounds().size
+        dx,dy=(width-24)/4,(height-128)/3
+        for i,(tile,label) in enumerate(self.tiles):
+            x=16+(i%4)*dx
+            y=114+(2-i//4)*dy
+            tile.setFrame_(box(x,y,dx-8,dy-32))
+            label.setFrame_(box(x,y-26,dx-8,24))
 
     @objc.python_method
     def show(self):

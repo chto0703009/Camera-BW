@@ -1,4 +1,4 @@
-# Camera-BW 0.10.0
+# Camera-BW 0.10.1
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -7,6 +7,10 @@ Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit an
 Open the disk image and drag Camera-BW into Applications. When running from source, follow the Python setup guide. The packaged app includes its runtime.
 
 Supported filename extensions include CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. The actual file must decode to an RGGB Bayer mosaic. A matching extension alone does not guarantee camera support.
+
+## Resize and full screen
+
+Drag an edge or corner to resize the main window or contact sheet. Click the green window button or press **Control–Command–F** to enter or leave full screen. The preview refits after resizing. The histogram and selection boxes follow the preview. Changing window size leaves the crop and exported pixel dimensions unchanged.
 
 ## Quick start
 

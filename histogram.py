@@ -44,7 +44,8 @@ class BWHistogram(A.NSView):
 
     @objc.python_method
     def positions(self):
-        return [10+700*(v-self.low)/(self.high-self.low) for v in self.points]
+        width=self.bounds().size.width-20
+        return [10+width*(v-self.low)/(self.high-self.low) for v in self.points]
 
     def drawRect_(self,rect):
         def gray(v):
@@ -54,24 +55,25 @@ class BWHistogram(A.NSView):
         if self.bars is None:
             return
         gray(.22).setFill()
-        for x in range(10,711,175):
+        width=self.bounds().size.width-20
+        for x in np.linspace(10,width+10,5):
             A.NSRectFill(box(x,26,1,77))
         for y in (45,64,83):
-            A.NSRectFill(box(10,y,700,1))
+            A.NSRectFill(box(10,y,width,1))
         path=A.NSBezierPath.bezierPath()
         path.moveToPoint_((10,26))
         for i,v in enumerate(self.bars):
-            path.lineToPoint_((10.5+i,26+75*float(v)))
-        path.lineToPoint_((710,26))
+            path.lineToPoint_((10+(i+.5)*width/len(self.bars),26+75*float(v)))
+        path.lineToPoint_((width+10,26))
         path.closePath()
         gray(.78).setFill()
         path.fill()
         xs=self.positions()
         A.NSColor.colorWithWhite_alpha_(0,.48).setFill()
         A.NSRectFillUsingOperation(box(10,26,xs[0]-10,77),A.NSCompositingOperationSourceOver)
-        A.NSRectFillUsingOperation(box(xs[2],26,710-xs[2],77),A.NSCompositingOperationSourceOver)
+        A.NSRectFillUsingOperation(box(xs[2],26,width+10-xs[2],77),A.NSCompositingOperationSourceOver)
         ramp=A.NSGradient.alloc().initWithStartingColor_endingColor_(gray(0),gray(1))
-        ramp.drawInRect_angle_(box(10,17,700,8),0)
+        ramp.drawInRect_angle_(box(10,17,width,8),0)
         for i,x in enumerate(xs):
             fill=gray((.01,.5,1)[i])
             edge=A.NSColor.systemTealColor() if i==self.drag else gray(1 if i==0 else .08)
@@ -107,7 +109,7 @@ class BWHistogram(A.NSView):
         if self.drag is None or w.busy or w.mode:
             return
         x=self.convertPoint_fromView_(event.locationInWindow(),None).x+self.offset
-        v=self.low+(self.high-self.low)*min(1,max(0,(x-10)/700))
+        v=self.low+(self.high-self.low)*min(1,max(0,(x-10)/(self.bounds().size.width-20)))
         control=(w.black,w.power,w.end)[self.drag]
         if self.drag==1:
             v=exponent(v,w.black.doubleValue(),w.end.doubleValue())

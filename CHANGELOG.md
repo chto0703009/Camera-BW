@@ -1,5 +1,10 @@
 # Camera-BW release notes
 
+## 0.10.1
+
+- Both windows support resizing and native macOS full screen.
+- The preview uses the available screen pixels. Histogram controls, sample markers, crop overlays and contact sheet thumbnails adapt to window size.
+
 ## 0.10.0
 
 - Full visible sensor resolution for grayscale JPEG, TIFF 8-bit and TIFF 16-bit. No upscaling.

@@ -73,16 +73,38 @@ class Canvas(A.NSView):
         self.owner.selected(rect)
 
     @objc.python_method
+    def fit(self):
+        if self.picture is None:
+            return
+        width,height=self.bounds().size
+        iw,ih=self.picture.size()
+        scale=min(width/iw,height/ih)
+        w,h=iw*scale,ih*scale
+        old=self.area
+        self.area=box((width-w)/2,(height-h)/2,w,h)
+        if old is not None:
+            sx,sy=w/old.size.width,h/old.size.height
+            def project(x,y):
+                return (self.area.origin.x+(x-old.origin.x)*sx,
+                        self.area.origin.y+(y-old.origin.y)*sy)
+            if self.mark:
+                x,y,mw,mh=self.mark
+                self.mark=(*project(x,y),mw*sx,mh*sy)
+            if self.edges:
+                self.edges=[(project(*a),project(*b)) for a,b in self.edges]
+            if self.start:
+                self.start=project(*self.start)
+        self.setNeedsDisplay_(True)
+
+    @objc.python_method
     def show(self,im):
-        self.edges=self.mark=self.start=None
-        scale=min(720/im.width,428/im.height)
-        w,h=im.width*scale,im.height*scale
-        self.area=box((720-w)/2,(428-h)/2,w,h)
+        if not self.owner.mode or not self.owner.resizingPreview:
+            self.edges=self.mark=self.start=None
         stream=BytesIO()
-        im.save(stream,format="PNG")
+        im.save(stream,format="PNG",compress_level=1)
         data=stream.getvalue()
         self.picture=A.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data,len(data)))
-        self.setNeedsDisplay_(True)
+        self.fit()
 
 
 class Window(NSObject):
@@ -90,7 +112,10 @@ class Window(NSObject):
     def build(self):
         self.win=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             box(0,0,1030,700),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|
-            A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
+            A.NSWindowStyleMaskMiniaturizable|A.NSWindowStyleMaskResizable,A.NSBackingStoreBuffered,False)
+        self.win.setCollectionBehavior_(A.NSWindowCollectionBehaviorFullScreenPrimary)
+        self.win.setContentMinSize_((900,680))
+        self.resizingPreview=False
         self.win.setTitle_(f"{NAME}  ·  Black & White     {VERSION}")
         self.win.setReleasedWhenClosed_(False)
         self.win.setDelegate_(self)
@@ -124,10 +149,10 @@ class Window(NSObject):
         self.headroom=text("Keep the light, ISO and aperture fixed when changing shutter speed.",18,607,720,21,12)
         self.canvas=add(Canvas.alloc().initWithFrame_(box(0,0,720,428)),18,174,720,428)
         self.canvas.owner=self
-        self.canvas.picture=self.canvas.start=None
+        self.canvas.area=self.canvas.picture=self.canvas.start=None
         self.hint=text("Open a RAW scan of your negative",210,358,450,42,18,True)
         self.hint.setTextColor_(A.NSColor.whiteColor())
-        self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,990,44)
+        self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,720,44)
         self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,54,720,108)
         self.hist.configure(self)
         self.hist.setHidden_(True)
@@ -167,8 +192,51 @@ class Window(NSObject):
         self.outputFormat.setToolTip_("Choose grayscale TIFF or JPEG (quality 95).")
         self.controls.append(self.outputFormat)
         self.save=btn("Save…","save",902,36,110)
+        self.sidebar=[]
+        for view in self.win.contentView().subviews():
+            x,y=view.frame().origin
+            if x>=752:
+                # Keep related controls together, with extra space between groups.
+                self.sidebar.append((view,x,y))
+            elif view==self.canvas:
+                view.setAutoresizingMask_(A.NSViewWidthSizable|A.NSViewHeightSizable)
+            elif view==self.hint:
+                view.setAutoresizingMask_(A.NSViewMinXMargin|A.NSViewMaxXMargin|A.NSViewMinYMargin|A.NSViewMaxYMargin)
+            elif view==self.header_icon:
+                view.setAutoresizingMask_(A.NSViewMinYMargin)
+            else:
+                view.setAutoresizingMask_(A.NSViewWidthSizable|(A.NSViewMinYMargin if y>600 else 0))
         self.update()
         self.win.center()
+
+    def windowDidResize_(self,notification):
+        if not hasattr(self,"sidebar"):
+            return
+        width,height=self.win.contentView().bounds().size
+        for v,x,y in self.sidebar:
+            fraction=1 if y>=466 else .67 if y>=364 else .33 if y>=136 else 0
+            v.setFrameOrigin_((x+width-1030,y+round((height-700)*fraction)))
+        self.hist.setNeedsDisplay_(True)
+        self.canvas.fit()
+        self.schedulePreview()
+
+    def windowDidChangeBackingProperties_(self,notification):
+        if hasattr(self,"sidebar"):
+            self.schedulePreview()
+
+    @objc.python_method
+    def schedulePreview(self):
+        if self.c is not None:
+            NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(self,"resizePreview:",None)
+            self.performSelector_withObject_afterDelay_("resizePreview:",None,.15)
+
+    def resizePreview_(self,s):
+        if self.c is not None and self.win.isVisible():
+            self.resizingPreview=True
+            try:
+                self.preview()
+            finally:
+                self.resizingPreview=False
 
     @objc.python_method
     def update(self):
@@ -438,6 +506,8 @@ class Window(NSObject):
 
     @objc.python_method
     def preview(self):
+        scale=self.win.backingScaleFactor()
+        target=tuple(max(1,round(v*scale)) for v in self.canvas.bounds().size)
         self.hist.setHidden_(bool(self.mode) or self.d is None)
         if self.d is None:
             self.hist.source=None
@@ -462,10 +532,10 @@ class Window(NSObject):
             if self.turns%2: w,h=h,w
             # Keep only a display-sized image between slider updates. Compute
             # clipping on all sites, and only when its threshold changes.
-            key=(id(self.d),self.rect,self.turns)
+            key=(id(self.d),self.rect,self.turns,target)
             if self.thumbnail_key!=key:
                 im=Image.fromarray(d)
-                im.thumbnail((1060,1440) if self.turns%2 else (1440,1060),Image.Resampling.BILINEAR)
+                im.thumbnail(target[::-1] if self.turns%2 else target,Image.Resampling.BILINEAR)
                 self.thumbnail=np.rot90(np.asarray(im),self.turns)
                 self.thumbnail_key=key
                 self.last_black=self.last_white=None
@@ -482,7 +552,7 @@ class Window(NSObject):
         if not self.mode and self.turns:
             im=im.transpose([None,Image.Transpose.ROTATE_90,Image.Transpose.ROTATE_180,Image.Transpose.ROTATE_270][self.turns])
         im=im.copy()
-        im.thumbnail((1440,1060),Image.Resampling.BILINEAR)
+        im.thumbnail(target,Image.Resampling.BILINEAR)
         self.canvas.show(im.convert('L'))
 
     def save_(self,s):
@@ -536,6 +606,10 @@ if __name__=="__main__":
     appmenu.addItemWithTitle_action_keyEquivalent_(f"About {NAME}","showAbout:","").setTarget_(owner)
     appmenu.addItem_(A.NSMenuItem.separatorItem())
     appmenu.addItemWithTitle_action_keyEquivalent_(f"Quit {NAME}","terminate:","q")
+    viewmenu=A.NSMenu.alloc().initWithTitle_("View")
+    menu.addItemWithTitle_action_keyEquivalent_("View",None,"").setSubmenu_(viewmenu)
+    fullscreen=viewmenu.addItemWithTitle_action_keyEquivalent_("Toggle Full Screen","toggleFullScreen:","f")
+    fullscreen.setKeyEquivalentModifierMask_(A.NSEventModifierFlagControl|A.NSEventModifierFlagCommand)
     app.setMainMenu_(menu)
     if len(sys.argv)>1 and sys.argv[1]=="--check-sheet":
         import contacts
@@ -544,6 +618,9 @@ if __name__=="__main__":
         owner.browser=browser
         items=contacts.reopen(Path(sys.argv[2]),Path(sys.argv[3]))
         browser.restored(items)
+        browser.win.setContentSize_((1152,760))
+        assert browser.tiles[0][0].frame().size.width==274
+        assert browser.win.collectionBehavior() & A.NSWindowCollectionBehaviorFullScreenPrimary
         browser.pick_(browser.tiles[0][0])
         assert browser.convert.isEnabled()
         browser.rotateButton.performClick_(None)
@@ -569,7 +646,19 @@ if __name__=="__main__":
         print("Contact sheet OK",len(items),selected.path.name)
     elif len(sys.argv)>1 and sys.argv[1]=="--check":
         owner.loaded(bw.read(Path(sys.argv[2])))
+        assert owner.win.styleMask() & A.NSWindowStyleMaskResizable
+        assert owner.win.collectionBehavior() & A.NSWindowCollectionBehaviorFullScreenPrimary
         owner.pick_(None)
+        owner.win.setContentSize_((1150,760))
+        assert owner.canvas.bounds().size.width==owner.hist.bounds().size.width==840
+        if owner.suggestion:
+            x,y,r,b=owner.suggestion
+            area=owner.canvas.area
+            np.testing.assert_allclose(owner.canvas.mark,(
+                area.origin.x+area.size.width*x/owner.full[2],
+                area.origin.y+area.size.height*y/owner.full[3],
+                area.size.width*(r-x)/owner.full[2],
+                area.size.height*(b-y)/owner.full[3]))
         if sys.argv[4]=="auto":
             assert owner.useBase.isEnabled() and not owner.useBase.isHidden()
             print(owner.suggestion,owner.spread.stringValue())

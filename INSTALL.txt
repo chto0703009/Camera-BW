@@ -1,4 +1,4 @@
-Camera-BW 0.10.0
+Camera-BW 0.10.1
 Black & white negative conversion for macOS 13 Ventura or later
 
 Installation
