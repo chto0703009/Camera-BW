@@ -1,0 +1,212 @@
+from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+import unittest
+import bw
+import numpy as np
+from pathlib import Path
+import tifffile
+
+
+def fixture():
+    f=np.array([3000,6000,6100,4000])
+    c=SimpleNamespace(linear=np.tile(f.reshape(2,2),(100,100)).astype('float32'),
+                      code_range=np.ones(4)*12000,body='A',seconds=.04,iso=100,aperture=8,sha256='a')
+    return c,f
+
+
+class Inversion(unittest.TestCase):
+    def test_base_density(self):
+        c,f=fixture()
+        np.testing.assert_equal(bw.base(c,(0,0,50,50)),f)
+        c.linear[100:]*=.1
+        t=bw.transmission(c,f)
+        np.testing.assert_allclose(t,bw.transmission(c,f,100*bw.weights(f)),rtol=1e-6)
+        self.assertAlmostEqual(bw.estimate(bw.density(t),(0,0,100,100)),1,places=5)
+        np.testing.assert_allclose(bw.render(bw.density(t),1)[::50,0],[0,1],atol=1e-6)
+
+    def test_estimated_white(self):
+        d=np.full((100,100),1.0,dtype=np.float32)
+        d[:50]=.5
+        rect=(0,0,100,100)
+        end=bw.estimate(d,rect)
+        self.assertAlmostEqual(end,1.0)
+        self.assertAlmostEqual(float(bw.render(d,end)[0,0]),.5)
+
+    def test_rejections(self):
+        c,f=fixture()
+        ref,_=fixture()
+        ref.iso=200
+        with self.assertRaises(ValueError): bw.match(c,ref)
+        c.linear[:]=12000
+        with self.assertRaises(ValueError): bw.base(c,(0,0,100,100))
+        with self.assertRaises(ValueError): bw.estimate(np.zeros((100,100)),(0,0,100,100))
+
+    def test_tiff(self):
+        with TemporaryDirectory() as folder:
+            p=Path(folder)/"test.tif"
+            d=np.linspace(0,1,4096).reshape(128,32)
+            bw.export(p,d,(0,0,32,128),1,1,1)
+            with tifffile.TiffFile(p) as tif:
+                page=tif.pages[0]
+                self.assertEqual(page.bitspersample,16)
+                self.assertEqual(page.samplesperpixel,1)
+                self.assertEqual(page.tags[34675].value,bw.GRAY.read_bytes())
+                np.testing.assert_equal(page.asarray(),np.rint(np.rot90(d)*65535))
+            with self.assertRaises(FileExistsError): bw.export(p,d,(0,0,32,128),1,1,1)
+
+    def test_suggest_crop(self):
+        for d in (np.zeros((800,1200)),np.ones((800,1200))):
+            self.assertIsNone(bw.suggest_crop(d))
+        d[0:30]=d[-50:]=0
+        d[:,:30]=d[:,-90:]=0
+        for img in (d,d.T):
+            x,y,a,b=bw.suggest_crop(img)
+            self.assertTrue(np.all(img[y:b,x:a]==1))
+            self.assertEqual(max(a-x,b-y)*2,min(a-x,b-y)*3)
+            self.assertGreater((a-x)*(b-y),.75*img.size)
+
+    def test_skew(self):
+        d=np.zeros((1000,1500),dtype='float32')
+        d[50:950,75:1425]=.5
+        self.assertEqual(bw.frame_angle(d),0)
+        self.assertIs(bw.straighten(d,0),d)
+        self.assertEqual(bw.frame_angle(np.ones_like(d)),0)
+        for degrees in (.44,-.7,1.3):
+            tilted=bw.straighten(d,-degrees)
+            angle=bw.frame_angle(tilted)
+            self.assertAlmostEqual(angle,degrees,delta=.05)
+            corrected=bw.straighten(tilted,angle)
+            rect=bw.suggest_crop(corrected)
+            self.assertIsNotNone(rect)
+            self.assertGreater(bw.region(corrected,rect).min(),.48)
+
+    def test_inset_only_crossed_edges(self):
+        shape=(800,1200)
+        bounds=(21,32,1150,770)
+        self.assertEqual(bw.inset_crop((-50,90,900,900),shape,0,bounds),(21,90,900,770))
+        rect=(120,100,1000,700)
+        self.assertEqual(bw.inset_crop(rect,shape,3,bounds),rect)
+        with self.assertRaises(ValueError):
+            bw.inset_crop((0,0,50,45),shape,0,bounds)
+
+    def test_rotation_fill_never_in_crop(self):
+        for shape in ((801,1200),(1200,801)):
+            h,w=shape
+            for angle in (-3,-.44,.44,3):
+                d=bw.straighten(np.ones(shape,dtype='float32'),angle)
+                for rect in ((0,0,w,h),(0,0,w//2,h//2),(w//2,h//2,w,h)):
+                    safe=bw.inset_crop(rect,shape,angle)
+                    self.assertTrue(np.all(bw.region(d,safe)==1))
+                    self.assertEqual(bw.inset_crop(safe,shape,angle),safe)
+
+    def test_one_missing_edge(self):
+        d=np.zeros((800,1200))
+        d[40:760,:1120]=.6
+        for turns in range(4):
+            img=np.rot90(d,turns)
+            rect=bw.suggest_crop(img)
+            self.assertIsNotNone(rect)
+            self.assertTrue(np.all(bw.region(img,rect)==.6))
+
+    def test_black_point(self):
+        d=np.array([-.25,0,.25,.5,.75,1,1.25])
+        np.testing.assert_array_equal(bw.render(d,1),np.clip(d,0,1))
+        np.testing.assert_allclose(bw.render(d,1,2,.25),[0,0,0,1/9,4/9,1,1])
+        np.testing.assert_allclose(bw.render(d,1,black=-.25),[0,.2,.4,.6,.8,1,1])
+        for invalid in (1,1.1):
+            with self.assertRaises(ValueError):
+                bw.render(d,1,black=invalid)
+
+    def test_black_export(self):
+        d=np.linspace(-.2,1.2,256*256).reshape(256,256)
+        with TemporaryDirectory() as folder:
+            p=Path(folder)/"black.tif"
+            bw.export(p,d,(10,20,210,220),1,.8,1,.1)
+            expected=np.clip((d[20:220,10:210]-.1)/.9,0,1)**.8
+            np.testing.assert_array_equal(tifffile.imread(p),np.rint(np.rot90(expected)*65535))
+
+    def test_scan_bracket(self):
+        for speed,ev,frac,state in [(50,1.67063,0,"longer"),(40,1.32676,0,"longer"),
+                (30,.98716,0,"ok"),(25,.65463,0,"ok"),(20,.32705,0,"caution"),
+                (15,-.00892,.0039203,"warning")]:
+            status,message=bw.scan_advice(1/speed,[2,ev+.01,ev,1.9],[0,0,frac,0])
+            self.assertEqual(status,state)
+            self.assertIn("1/25 s",message)
+            self.assertIn("G2",message)
+
+    def test_optional_one_third_stop(self):
+        state,msg=bw.scan_advice(1/25,[1,.85,.82,1],[0]*4)
+        self.assertEqual(state,"ok")
+        self.assertIn("1/25 s looks good. 1/20 s is optional",msg)
+        for flag in ("weak","uneven"):
+            self.assertEqual(bw.scan_advice(1/25,[.82]*4,[0]*4,**{flag:True})[0],"warning")
+        state,msg=bw.scan_advice(1/25,[.82]*4,[0,0,bw.FAIL_FRACTION,0])
+        self.assertEqual(state,"warning")
+        self.assertIn("clipped",msg)
+
+    def test_scan_check(self):
+        c,f=fixture()
+        c.linear[1::2,::2]=9500
+        values,state,msg,details=bw.check_base(c,(0,0,100,100))
+        self.assertIn('G2',msg)
+        self.assertEqual(state,'ok')
+        c.linear[1,0]=12000
+        with self.assertRaisesRegex(ValueError,'clipped.*shorter'):
+            bw.base(c,(0,0,100,100))
+        c.linear[:]=0
+        with self.assertRaisesRegex(ValueError,'light signal'):
+            bw.base(c,(0,0,100,100))
+        ref,_=fixture()
+        ref.seconds=.05
+        with self.assertRaisesRegex(ValueError,'1/25 s.*1/20 s'):
+            bw.match(c,ref)
+
+    def test_scan_dark_and_uneven(self):
+        c,_=fixture()
+        c.linear[:]=20
+        with self.assertRaisesRegex(ValueError,'longer'):
+            bw.base(c,(0,0,100,100))
+        c.linear[:100]=3500
+        with self.assertRaisesRegex(ValueError,'Uneven'):
+            bw.base(c,(0,0,100,100))
+
+    def test_base_rectangle(self):
+        c,_=fixture()
+        c.linear=np.full((1200,1800),7000,dtype=np.float32)
+        c.linear[80:-80,120:-120]=2400
+        c.linear[:80,600:1200]=13000
+        c.linear[-80:,600:1200]=4000
+        rect,edges=bw.suggest_base(c)
+        self.assertGreaterEqual(len(edges),3)
+        self.assertIsNotNone(rect)
+        self.assertTrue(all(np.all(p==7000) for p in bw.planes(c,rect)))
+        self.assertTrue(bw.uniform_base(bw.base_spread(c,rect)))
+
+    def test_base_requires_support(self):
+        c,_=fixture()
+        c.linear=np.full((1200,1800),7000,dtype=np.float32)
+        self.assertEqual(bw.suggest_base(c),(None,None))
+        c.linear[80:-80,120:-120]=2400
+        # The total signal is constant but individual red and blue planes vary.
+        c.linear[::4,::2]+=600
+        c.linear[1::4,1::2]-=600
+        self.assertEqual(bw.suggest_base(c),(None,None))
+
+    def test_base_local_defect(self):
+        c,_=fixture()
+        c.linear[::2,::2][:8,:8]*=.8
+        stats=bw.base_spread(c,(0,0,100,100))
+        self.assertLess(stats[0,0],.035)
+        self.assertFalse(bw.uniform_base(stats))
+
+    def test_eight_bit_exports(self):
+        from PIL import Image
+        d=np.linspace(0,1,4096).reshape(128,32)
+        with TemporaryDirectory() as folder:
+            for fmt,name in [('JPEG','test.jpeg'),('TIFF 8-bit','test.tif')]:
+                p=Path(folder)/name
+                bw.export(p,d,(0,0,32,128),1,1,1,0,fmt)
+                with Image.open(p) as im:
+                    self.assertEqual(im.mode,'L')
+                    self.assertEqual(im.info['icc_profile'],bw.GRAY.read_bytes())
+                    np.testing.assert_allclose(np.asarray(im),np.rint(np.rot90(d)*255),atol=2 if fmt=='JPEG' else 0)

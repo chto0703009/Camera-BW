@@ -1,0 +1,3 @@
+-r requirements-suite.txt
+pyobjc-core==13.0
+pyobjc-framework-Cocoa==13.0

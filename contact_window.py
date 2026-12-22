@@ -1,0 +1,285 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Native macOS browser for full-frame positive previews."""
+from io import BytesIO
+from pathlib import Path
+from threading import Thread, Event
+import AppKit as A
+from Foundation import NSObject, NSMakeRect as box, NSData
+import objc
+from PIL import Image
+from PyObjCTools import AppHelper
+import contacts
+
+
+def image(pixels):
+    stream=BytesIO()
+    Image.fromarray((pixels>>8).astype('uint8')).save(stream,format='PNG')
+    data=stream.getvalue()
+    return A.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data,len(data)))
+
+
+class ContactWindow(NSObject):
+    @objc.python_method
+    def build(self,owner):
+        self.owner=owner
+        self.items=[]
+        self.page=0
+        self.selected=None
+        self.loading=self.writing=self.rotated=False
+        self.stop=Event()
+        self.win=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            box(0,0,1032,680),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|
+            A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
+        self.win.setTitle_("Camera-BW  ·  Contact sheet")
+        self.win.setReleasedWhenClosed_(False)
+        self.win.setDelegate_(self)
+        def add(v,x,y,w,h):
+            v.setFrame_(box(x,y,w,h))
+            self.win.contentView().addSubview_(v)
+            return v
+        def button(name,action,x,y,w):
+            return add(A.NSButton.buttonWithTitle_target_action_(name,self,action+":"),x,y,w,32)
+        def label(name,x,y,w,size,bold=False):
+            v=A.NSTextField.labelWithString_(name)
+            v.setFont_((A.NSFont.boldSystemFontOfSize_ if bold else A.NSFont.systemFontOfSize_)(size))
+            v.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
+            return add(v,x,y,w,24)
+        self.folderButton=button("Choose RAW folder…","folder",12,637,190)
+        self.restore=button("Open sheet…","restore",204,637,130)
+        self.heading=label("Full-frame positive previews",345,639,242,15,True)
+        self.rotateButton=button("Rotate 180°","rotateAll",589,637,126)
+        self.rotateButton.setToolTip_("Turn all previews and carry this orientation into conversion. Click again to undo. Original RAW files stay unchanged.")
+        self.stopButton=button("Stop","cancel",715,637,75)
+        self.saveButton=button("Save JPEG…","save",790,637,118)
+        self.tiffButton=button("Save TIFF…","save",908,637,114)
+        self.saveButton.setToolTip_("Save up to 36 previews per JPEG. Additional pages are numbered.")
+        self.tiles=[]
+        for i in range(12):
+            x=16+(i%4)*252
+            y=482-(i//4)*184
+            tile=button("","pick",x,y,244)
+            tile.setFrame_(box(x,y,244,152))
+            tile.setTag_(i)
+            tile.setBordered_(False)
+            tile.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
+            name=label("",x,y-26,244,12)
+            name.setAlignment_(A.NSTextAlignmentCenter)
+            self.tiles.append((tile,name))
+        self.msg=label("Choose a folder of RAW negatives, or open a saved sheet and locate its RAW folder.",21,57,988,13)
+        self.prev=button("Previous","previous",12,14,104)
+        self.count=label("",123,16,120,13)
+        self.count.setAlignment_(A.NSTextAlignmentCenter)
+        self.next=button("Next","next",250,14,90)
+        self.choice=label("Select a preview to open its original RAW.",357,16,448,13,True)
+        self.convert=button("Open for conversion","convert",809,14,213)
+        self.convert.setKeyEquivalent_("\r")
+        self.win.center()
+        self.refresh()
+
+    @objc.python_method
+    def show(self):
+        self.win.makeKeyAndOrderFront_(None)
+        self.refresh()
+
+    @objc.python_method
+    def message(self,s):
+        self.msg.setStringValue_(s)
+        self.msg.setToolTip_(s)
+
+    @objc.python_method
+    def controls(self):
+        idle=not (self.loading or self.writing)
+        self.folderButton.setEnabled_(idle)
+        self.restore.setEnabled_(idle)
+        self.rotateButton.setEnabled_(bool(self.items) and not self.writing)
+        self.stopButton.setEnabled_(self.loading and not self.stop.is_set())
+        self.prev.setEnabled_(self.page>0)
+        self.next.setEnabled_((self.page+1)*12<len(self.items))
+        self.convert.setEnabled_(self.selected is not None and not self.owner.busy and not self.writing)
+        self.saveButton.setEnabled_(idle and any(it and it.pixels is not None for it in self.items))
+        self.tiffButton.setEnabled_(self.saveButton.isEnabled())
+        self.count.setStringValue_(f"Page {self.page+1} of {(len(self.items)+11)//12}" if self.items else "No files")
+
+    @objc.python_method
+    def refresh(self):
+        for i,(tile,label) in enumerate(self.tiles):
+            n=self.page*12+i
+            hide=n>=len(self.items)
+            label.setHidden_(hide)
+            tile.setHidden_(hide)
+            if hide:
+                continue
+            item=self.items[n]
+            valid=item is not None and item.pixels is not None
+            tile.setEnabled_(valid)
+            tile.setImagePosition_(A.NSImageOnly if valid else A.NSNoImage)
+            tile.setImage_(image(item.pixels) if valid else None)
+            tile.setTitle_("" if valid else ("Unavailable" if item else "Loading…"))
+            tile.setToolTip_((item.error or item.path.name) if item else None)
+            label.setStringValue_(f"{n+1:02}    {item.path.name}" if item else f"{n+1:02}")
+            label.setTextColor_(A.NSColor.controlAccentColor() if n==self.selected else A.NSColor.labelColor())
+            tile.setState_(int(n==self.selected))
+        self.choice.setStringValue_(self.items[self.selected].path.name if self.selected is not None
+                                    else "Select a preview to open its original RAW.")
+        self.controls()
+
+    def rotateAll_(self,s):
+        self.rotated=not self.rotated
+        self.items=[contacts.rotate_proof(item) for item in self.items]
+        self.refresh()
+        self.message("All previews rotated 180°. Save the sheet to keep this orientation." if self.rotated
+                     else "Restored the original sheet orientation.")
+
+    def previous_(self,s):
+        self.page-=1
+        self.selected=None
+        self.refresh()
+
+    def next_(self,s):
+        self.page+=1
+        self.selected=None
+        self.refresh()
+
+    def pick_(self,s):
+        self.selected=12*self.page+s.tag()
+        self.refresh()
+
+    def convert_(self,s):
+        if self.selected is None or self.owner.busy or self.writing:
+            return
+        item=self.items[self.selected]
+        try:
+            if contacts.stamp(item.path)!=item.stamp:
+                raise ValueError("This RAW has changed. Rebuild the contact sheet.")
+        except (OSError,ValueError) as error:
+            self.message(str(error))
+            return
+        self.win.orderOut_(None)
+        self.owner.win.makeKeyAndOrderFront_(None)
+        self.owner.open_path(item.path,item.rotated)
+
+    @objc.python_method
+    def chooseFolder(self,title):
+        panel=A.NSOpenPanel.openPanel()
+        panel.setCanChooseDirectories_(True)
+        panel.setCanChooseFiles_(False)
+        panel.setPrompt_(title)
+        if panel.runModal()==A.NSModalResponseOK:
+            return Path(panel.URL().path())
+
+    def folder_(self,s):
+        folder=self.chooseFolder("Choose RAW folder")
+        if folder:
+            self.start(folder)
+
+    @objc.python_method
+    def start(self,folder):
+        try:
+            paths=contacts.raw_files(folder)
+        except OSError as e:
+            self.message(str(e))
+            return
+        if not paths:
+            self.message("No supported RAW files in this folder.")
+            return
+        self.stop.clear()
+        self.rotated=False
+        self.items=[None]*len(paths)
+        self.selected=None
+        self.page=0
+        self.loading=True
+        self.heading.setStringValue_(f"{folder.name}   ·   {len(paths)} RAW files")
+        self.message("Building full-frame previews…")
+        self.refresh()
+        def work():
+            for n,path in enumerate(paths):
+                if self.stop.is_set():
+                    break
+                item=contacts.proof(path)
+                AppHelper.callAfter(self.received,n,item)
+            AppHelper.callAfter(self.finished)
+        Thread(target=work,daemon=True).start()
+
+    @objc.python_method
+    def received(self,n,item):
+        self.items[n]=contacts.rotate_proof(item) if self.rotated else item
+        self.message(f"Processed {n+1} of {len(self.items)}    ·    {item.path.name}")
+        if n//12==self.page:
+            self.refresh()
+
+    @objc.python_method
+    def finished(self):
+        self.loading=False
+        self.items=[i for i in self.items if i is not None]
+        self.page=min(self.page,max(0,(len(self.items)-1)//12))
+        errors=sum(it.pixels is None for it in self.items)
+        prefix="Stopped. " if self.stop.is_set() else ""
+        self.message(f"{prefix}{len(self.items)} processed, {errors} unavailable. Estimated positives only. Select an image to convert its RAW.")
+        self.refresh()
+
+    def cancel_(self,s):
+        self.stop.set()
+        self.message("Stopping after the current file…")
+        self.controls()
+
+    def restore_(self,s):
+        panel=A.NSOpenPanel.openPanel()
+        panel.setAllowedFileTypes_(["tif","tiff","jpg","jpeg"])
+        if panel.runModal()!=A.NSModalResponseOK:
+            return
+        path=Path(panel.URL().path())
+        folder=self.chooseFolder("Locate original RAW folder")
+        if folder:
+            self.task(lambda:contacts.reopen(path,folder),self.restored,"Reading saved previews…")
+
+    @objc.python_method
+    def restored(self,items):
+        self.rotated=items[0].rotated
+        self.items=items
+        self.page=0
+        self.selected=None
+        self.stop.clear()
+        self.heading.setStringValue_(f"{items[0].path.parent.name}   ·   Saved contact sheet")
+        self.finished()
+
+    def save_(self,s):
+        panel=A.NSSavePanel.savePanel()
+        jpeg=s==self.saveButton
+        panel.setAllowedFileTypes_(["jpg","jpeg"] if jpeg else ["tif","tiff"])
+        suffix="_Contact_Sheet_180" if self.rotated else "_Contact_Sheet"
+        panel.setNameFieldStringValue_(self.items[0].path.parent.name+suffix+(".jpg" if jpeg else ".tif"))
+        count=(len(self.items)+contacts.PAGE-1)//contacts.PAGE if jpeg else 1
+        if count>1:
+            panel.setMessage_(f"Saving {count} JPEG files. Additional pages use _02, _03 and so on.")
+        if panel.runModal()==A.NSModalResponseOK:
+            path=Path(panel.URL().path())
+            items=list(self.items)
+            msg=f"Saved {count} JPEG files in {path.parent}" if count>1 else f"Saved   ·   {path}"
+            self.task(lambda:contacts.save(path,items),lambda _:self.message(msg),"Saving JPEG…" if jpeg else "Saving 16-bit TIFF…")
+
+    @objc.python_method
+    def task(self,fn,done,msg):
+        self.writing=True
+        self.controls()
+        self.message(msg)
+        def finish(result,error):
+            self.writing=False
+            if error is not None:
+                self.message(str(error))
+            else:
+                done(result)
+            self.controls()
+        def work():
+            try:
+                result=fn()
+            except Exception as exc:
+                AppHelper.callAfter(finish,None,exc)
+            else:
+                AppHelper.callAfter(finish,result,None)
+        Thread(target=work,daemon=True).start()
+
+    def windowShouldClose_(self,s):
+        if self.writing:
+            return False
+        self.stop.set()
+        return True

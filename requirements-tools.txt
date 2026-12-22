@@ -1,0 +1,2 @@
+# Tooling uses the same environment as the development app.
+-r requirements.txt

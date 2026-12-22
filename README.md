@@ -1,0 +1,110 @@
+# Camera-BW 0.9.0
+
+Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
+
+[Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
+
+Open the disk image and drag Camera-BW into Applications. When running from source, follow the Python setup guide. The packaged app includes its runtime.
+
+Supported filename extensions include CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. The actual file must decode to an RGGB Bayer mosaic. A matching extension alone does not guarantee camera support.
+
+## Quick start
+
+1. Click **Open RAW…** and select a scan of your negative.
+2. Choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
+3. Alternatively, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height.
+4. Click **Crop**. Inspect the yellow frame and choose **Use crop**, or drag your own rectangle. Click **Crop** again to cancel. Use **Turn 90°** to rotate the result clockwise.
+5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000), the midtone exponent to 1.00 and white to the original estimate for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
+6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save with a new filename. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
+
+## Suggested film base plus fog
+
+The teal lines show the estimated boundaries of the exposed frame. The yellow rectangle shows one continuous area of clear film outside the frame. Check for edge markings, perforations, holder shadows and stray light before accepting. Click **Select FB+F in image** again to cancel. A manual selection immediately replaces the proposed rectangle. If no proposal appears, select a patch manually or use a separate reference.
+
+The detector follows the orientation selected on the contact sheet. It requires a supported transition on at least three sides, then compares intact rectangles near the observed edges. Each rectangle must contain at least 256 Bayer cells. It checks all four channels independently. Pixel CV is the standard deviation divided by the mean. Tile CV compares local means across the rectangle, using tiles of roughly 8 × 8 cells.
+
+The initial thresholds for automatic selection are 3.5% pixel CV, 1.3% tile CV and a maximum 4% deviation of any tile mean from its channel mean. These are working limits for the proposal. A uniform patch can still be the wrong material. No values are combined across disconnected areas. The selected rectangle is measured again at full resolution when accepted.
+
+## Straightening and cropping
+
+**Straighten** is on by default. After you select FB+F, **Crop** estimates tilt from the inner film edges. At least three reliable edges must agree. For angles from 0.05° to 3°, the app rotates the original floating-point density data using bicubic interpolation before calculating the proposed crop. This corrects the film angle independently of the orientation of the subject.
+
+The app looks for the transition from clear film to the denser image on all four sides. It adds a small inner margin and fits a 3:2 frame inside the result when the measured aspect ratio is within 3% of that format. Review the frame before accepting it.
+
+If only three edges are visible, the app leaves a small margin on the fourth side. With fewer edges, draw a frame manually. The app checks manual selections against available film bounds, the sensor limits and any empty corners after straightening. It leaves two pixels for interpolation when rotating. The status line reports any adjustments in pixels. **Reset** restores the full frame without fine rotation.
+
+## Interactive histogram
+
+After selecting FB+F, drag the handles below the preview. Black sets the shadow cutoff, white sets the highlight cutoff, and gray selects the density rendered as 50% gray. Drag gray left to brighten midtones or right to darken them. Double-click gray to reset the exponent to 1. The sliders and handles stay synchronized.
+
+The histogram shows the current crop before tonal adjustments. Counts use a square-root scale to reveal smaller peaks. Values beyond the displayed range are grouped at the ends. Shaded areas show clipped tones.
+
+## Black and white points
+
+**Black point** starts at ΔD 0.000 for each RAW, using FB+F as the reference. Move left to lift shadows or right to deepen blacks. The Black percentage shows the fraction of the crop at or below this threshold. **Reset black** returns to zero and preserves the white point and midtone exponent.
+
+The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 ΔD below white. Lowering white can therefore lower black. The unadjusted white point uses the 99.9th percentile of 4 × 4 block medians, ignoring the outer 5% on each side.
+
+## RAW processing
+
+For each 2 × 2 Bayer block, the app divides the sum of the four black-corrected samples by the sum of the four FB+F channel medians. This is equivalent to normalizing each channel by its film base and weighting it by its share of the total base signal. The model assumes neutral film, equal gain and dominant photon noise. It omits spectral modeling, demosaicing, measured noise correction and illumination correction.
+
+Each block produces one pixel, halving both dimensions. Net density is D = −log10(max(T, 0.000001)), where T is transmission. For black point B and white point W, the grayscale code before compression is round(maximum × clip((D − B) / (W − B), 0, 1)^exponent). The maximum is 255 for 8-bit output and 65535 for 16-bit output. This produces a tonal rendering without calibrating scene luminance.
+
+## Example 898
+
+Coordinates are zero-based Bayer blocks in left, top, right, bottom order, excluding the right and bottom bounds. Verify that the film edge is representative.
+
+- FB+F sample [4240, 1100, 4320, 1900]. Turn the result 180°.
+- Manual crop [70, 78, 4170, 2798] without straightening. Default white point ΔD 1.106416 and exponent 1.
+- Suggested crop without straightening [69, 72, 4173, 2808].
+- Suggested crop after straightening 0.436° counterclockwise [63, 71, 4179, 2815].
+
+## Development
+
+From the repository root, run the following commands with Python 3.13.6 installed.
+
+```sh
+./setup.sh ensure
+./setup.sh check
+.venv/bin/python -m unittest discover
+"./Start Camera-BW.command"
+```
+
+See [Python and builds](PYTHON_ENVIRONMENT.md) for environment recovery, tests and packaging.
+
+## About
+
+Christer Törnkvist\
+[Christer@borgasundsfotografiska.se](mailto:Christer@borgasundsfotografiska.se)\
+GNU General Public License v3 (GPL 3). The source headers specify GPL-3.0-or-later.
+
+## Universal disk image
+
+On an Apple Silicon build Mac with Rosetta, Xcode Command Line Tools and the python.org Universal 2 build of Python 3.13, run `zsh build_dmg.sh`. The build downloads pinned wheels from PyPI, combines the native NumPy, Pillow and LibRaw components, and bundles Python. An isolated environment under tmp/universal keeps the development builds separate. The source archive includes the RAW decoder, both probe binaries and their LibRaw sources. Set UNIVERSAL_PYTHON to use another compatible interpreter. All RAW components are included in this repository.
+
+The script checks Mach-O architectures, deployment targets, signatures and the mounted disk image. The DMG and its SHA-256 checksum appear in dist. This build uses ad hoc signing without Apple notarization.
+
+## Scan exposure check
+
+The scan indicator appears above the preview after you select film base plus fog (FB+F) or load a matching reference. It checks the digital camera exposure used to scan the negative. It cannot determine the original film exposure. Measure clear developed film without perforations, writing or direct light. A separate reference needs the same camera, geometry, illumination, ISO, aperture and shutter speed.
+
+- **Green** means the current shutter speed is suitable. A one-third-stop increase is shown as optional when the FB+F sample has no clipped pixels and enough headroom.
+- **Orange** suggests a longer scan for more signal or a shorter scan for more headroom when the sample is close to saturation.
+- **Red** means check the warning. Shorten the exposure if a channel clips. Uneven samples, extremely weak signals or mismatched references require a new check.
+
+The app reads the shutter speed from RAW metadata and checks R, G1, G2 and B independently against their black-corrected linear limits. It uses the RAW white level if a limit is unavailable. Headroom is measured at the 99.9th percentile. The target minimum is 1/3 EV per channel. A clipped fraction of 0.01% or more in any channel invalidates the sample. A previously accepted FB+F remains active if a replacement fails.
+
+Trial settings assume a linear response and an unchanged light source, aperture and ISO. Increases use nominal one-third-stop steps with a 0.10 EV reserve and a maximum two-stop increase per test. Clipping hides the true peak, so the first reduction is a trial of two thirds of a stop or one stop. Check FB+F again after changing the shutter. The check covers the selected base area only. It cannot detect brighter regions elsewhere or change camera settings.
+
+## Contact sheets
+
+Click **Contact sheet…** and then **Choose RAW folder…**. The browser lists supported RAW files directly in the folder in natural filename order. It skips hidden files and subfolders. Each frame appears in its original sensor orientation, including borders. You can select a frame as soon as its preview appears. **Stop** ends processing after the current file. A stopped sheet contains only the files processed so far.
+
+**Rotate 180°** turns every preview on every page, including frames still loading. Click again to undo. Filenames stay upright and in the same order. Saving preserves the displayed orientation. Opening a RAW from the sheet carries the rotation through FB+F selection, cropping and export. The RAW file stays unchanged. For older sheets without orientation metadata, the default _Contact_Sheet_180.tif suffix indicates rotation.
+
+Use **Previous** and **Next** to browse 12 previews per screen. Select a thumbnail and click **Open for conversion** or press Return. The main window reads the original RAW with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
+
+**Save JPEG…** writes up to 36 previews per file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 36 previews per page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original RAW folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
+
+Each positive is a proof for identification. The app sums the four black-corrected Bayer samples, reduces the full frame to fit 540 × 360 pixels and estimates density endpoints from each image independently. The outer 6% is excluded only from the endpoint estimate. No crop, automatic rotation, straightening or measured FB+F is applied. Use the original RAW for final tonal and exposure decisions.

@@ -1,0 +1,598 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import sys
+from io import BytesIO
+from pathlib import Path
+from threading import Thread
+import numpy as np
+from PIL import Image
+import AppKit as A
+import objc
+from Foundation import NSMakeRect as box, NSObject, NSData
+from PyObjCTools import AppHelper
+import bw
+from app_info import NAME, VERSION
+from histogram import BWHistogram
+from contact_window import ContactWindow
+
+
+class Canvas(A.NSView):
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        A.NSColor.colorWithWhite_alpha_(.105,1).setFill()
+        A.NSRectFill(self.bounds())
+        if self.picture is None:
+            return
+        self.picture.drawInRect_fromRect_operation_fraction_respectFlipped_hints_(
+            self.area, A.NSZeroRect, A.NSCompositingOperationSourceOver,1,True,None)
+        if self.edges:
+            A.NSGraphicsContext.saveGraphicsState()
+            A.NSBezierPath.clipRect_(self.area)
+            A.NSColor.systemTealColor().setStroke()
+            for start,end in self.edges:
+                A.NSBezierPath.strokeLineFromPoint_toPoint_(start,end)
+            A.NSGraphicsContext.restoreGraphicsState()
+        if self.mark:
+            frame=A.NSBezierPath.bezierPathWithRect_(box(*self.mark))
+            A.NSColor.blackColor().setStroke()
+            frame.setLineWidth_(3)
+            frame.stroke()
+            A.NSColor.systemYellowColor().setStroke()
+            frame.setLineWidth_(1.6)
+            frame.stroke()
+
+    @objc.python_method
+    def point(self,e):
+        p=self.convertPoint_fromView_(e.locationInWindow(),None)
+        x,y=self.area.origin
+        w,h=self.area.size
+        return min(max(p.x,x),x+w),min(max(p.y,y),y+h)
+
+    def mouseDown_(self,e):
+        if self.owner.mode and not self.owner.busy:
+            self.start=self.point(e)
+
+    def mouseDragged_(self,e):
+        if self.start:
+            a,b=self.start
+            x,y=self.point(e)
+            self.mark=(min(x,a),min(y,b),abs(x-a),abs(y-b))
+            self.setNeedsDisplay_(True)
+
+    def mouseUp_(self,e):
+        if not self.start:
+            return
+        self.mouseDragged_(e)
+        self.start=None
+        x,y,w,h=self.mark
+        a,b=self.area.origin
+        sx,sy=self.area.size
+        _,_,W,H=self.owner.full
+        rect=tuple(round(v) for v in ((x-a)*W/sx,(y-b)*H/sy,(x+w-a)*W/sx,(y+h-b)*H/sy))
+        self.owner.selected(rect)
+
+    @objc.python_method
+    def show(self,im):
+        self.edges=self.mark=self.start=None
+        scale=min(720/im.width,428/im.height)
+        w,h=im.width*scale,im.height*scale
+        self.area=box((720-w)/2,(428-h)/2,w,h)
+        stream=BytesIO()
+        im.save(stream,format="PNG")
+        data=stream.getvalue()
+        self.picture=A.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data,len(data)))
+        self.setNeedsDisplay_(True)
+
+
+class Window(NSObject):
+    @objc.python_method
+    def build(self):
+        self.win=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            box(0,0,1030,700),A.NSWindowStyleMaskTitled|A.NSWindowStyleMaskClosable|
+            A.NSWindowStyleMaskMiniaturizable,A.NSBackingStoreBuffered,False)
+        self.win.setTitle_(f"{NAME}  ·  Black & White     {VERSION}")
+        self.win.setReleasedWhenClosed_(False)
+        self.win.setDelegate_(self)
+        self.controls=[]
+        self.busy=False
+        self.c=self.d=self.mode=self.f=None
+        def add(v,x,y,w,h):
+            v.setFrame_(box(x,y,w,h))
+            self.win.contentView().addSubview_(v)
+            return v
+        def text(s,x,y,w,h=22,size=13,bold=False):
+            v=A.NSTextField.wrappingLabelWithString_(s)
+            v.setFont_((A.NSFont.boldSystemFontOfSize_ if bold else A.NSFont.systemFontOfSize_)(size))
+            return add(v,x,y,w,h)
+        def btn(name,sel,x,y,w):
+            v=A.NSButton.buttonWithTitle_target_action_(name,self,sel+":")
+            self.controls.append(v)
+            return add(v,x,y,w,32)
+        def slider(y,lo,hi,val):
+            v=A.NSSlider.sliderWithValue_minValue_maxValue_target_action_(val,lo,hi,self,"adjust:")
+            self.controls.append(v)
+            return add(v,758,y,248,24)
+        icon=A.NSImage.alloc().initWithContentsOfFile_(str(Path(__file__).parent/"assets"/"Camera-BW.icns"))
+        self.header_icon=add(A.NSImageView.alloc().init(),14,652,42,42)
+        self.header_icon.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
+        self.header_icon.setImage_(icon or A.NSApplication.sharedApplication().applicationIconImage())
+        self.title=text("Black & white negative",63,654,675,30,19,True)
+        self.title.setMaximumNumberOfLines_(1)
+        self.title.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
+        self.scan=text("Scan exposure  ·  Select FB+F to check the shutter speed.",18,628,720,24,13,True)
+        self.headroom=text("Keep the light, ISO and aperture fixed when changing shutter speed.",18,607,720,21,12)
+        self.canvas=add(Canvas.alloc().initWithFrame_(box(0,0,720,428)),18,174,720,428)
+        self.canvas.owner=self
+        self.canvas.picture=self.canvas.start=None
+        self.hint=text("Open a RAW scan of your negative",210,358,450,42,18,True)
+        self.hint.setTextColor_(A.NSColor.whiteColor())
+        self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,990,44)
+        self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,54,720,108)
+        self.hist.configure(self)
+        self.hist.setHidden_(True)
+        text("1   Negative and film base",760,654,260,26,16,True)
+        self.open=btn("Open RAW…","open",752,612,116)
+        self.contacts=btn("Contact sheet…","contacts",868,612,144)
+        self.browser=None
+        self.ref=btn("Open separate FB+F RAW…","ref",752,577,260)
+        self.pick=btn("Select FB+F in image","pick",752,542,260)
+        self.info=text("Use an unmarked film edge or a reference shot with the same lighting and exposure.",760,466,250,72,12)
+        text("2   Frame",760,436,95,25,16,True)
+        self.level=A.NSButton.checkboxWithTitle_target_action_("Straighten",self,"levelChanged:")
+        self.level.setState_(1)
+        add(self.level,855,438,155,25)
+        self.controls.append(self.level)
+        self.crop=btn("Crop","crop",752,399,88)
+        self.accept=btn("Use crop","accept",752,364,260)
+        self.useBase=btn("Use FB+F","accept",752,506,260)
+        self.spread=text("",760,465,250,40,12)
+        self.suggestion=None
+        self.reset=btn("Reset","reset",840,399,76)
+        self.rotate=btn("Turn 90°","rotate",916,399,96)
+        text("3   Positive",760,340,250,24,16,True)
+        self.blackReset=btn("Reset black","resetBlack",888,337,124)
+        self.blackLabel=text("Black point    ΔD 0.000",760,316,250)
+        self.black=slider(292,-.3,.6,0)
+        self.black.setToolTip_("Densities at or below this value become black. Zero uses the measured FB+F.")
+        self.endlabel=text("White point  ·  net density",760,262,250)
+        self.end=slider(237,.01,4,1)
+        self.powerlabel=text("Midtones",760,206,250)
+        self.power=slider(178,.4,2.5,1)
+        self.toneReset=btn("Reset tones","resetTones",752,136,260)
+        self.toneReset.setToolTip_("Restore black to FB+F, midtones to 1.00 and white to the crop estimate.")
+        self.stats=text("Grayscale  ·  Gray Gamma 2.2",760,69,250,60,12)
+        self.outputFormat=add(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,150,30),False),752,36,150,30)
+        self.outputFormat.addItemsWithTitles_(list(bw.FORMATS))
+        self.outputFormat.setToolTip_("Choose grayscale TIFF or JPEG (quality 95).")
+        self.controls.append(self.outputFormat)
+        self.save=btn("Save…","save",902,36,110)
+        self.update()
+        self.win.center()
+
+    @objc.python_method
+    def update(self):
+        for v in self.controls:
+            ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
+                   or (self.d is not None and not self.mode))
+            if v==self.level:
+                ready=self.d is not None
+            if v==self.useBase:
+                ready=self.mode=="FB+F" and self.suggestion is not None
+                v.setHidden_(not ready)
+                self.spread.setHidden_(not ready)
+                self.info.setHidden_(ready)
+            if v==self.accept:
+                ready=self.mode=="the crop" and self.suggestion is not None
+                v.setHidden_(not ready)
+            v.setEnabled_(ready and not self.busy)
+        if self.browser is not None:
+            self.browser.controls()
+
+    @objc.python_method
+    def run(self,fn,done,reference=False):
+        self.busy=True
+        self.update()
+        self.status.setStringValue_("Working…")
+        def finish(result,error):
+            self.busy=False
+            try:
+                if error: raise error
+                done(result)
+            except Exception as exc:
+                if reference:
+                    self.scan_error(str(exc))
+                self.status.setStringValue_(str(exc))
+            self.update()
+        def work():
+            try: result=fn()
+            except Exception as error: AppHelper.callAfter(finish,None,error)
+            else: AppHelper.callAfter(finish,result,None)
+        Thread(target=work,daemon=True).start()
+
+    @objc.python_method
+    def choose(self):
+        p=A.NSOpenPanel.openPanel()
+        p.setAllowedFileTypes_(["cr2","cr3","nef","arw","dng","orf","rw2","raf"])
+        if p.runModal()==A.NSModalResponseOK:
+            return Path(p.URL().path())
+
+    def open_(self,s):
+        path=self.choose()
+        if path:
+            self.open_path(path)
+
+    def contacts_(self,s):
+        if self.browser is None:
+            self.browser=ContactWindow.alloc().init()
+            self.browser.build(self)
+        self.browser.show()
+
+    @objc.python_method
+    def open_path(self,path,rotated=False):
+        self.run(lambda:bw.read(path,rotated),lambda c:self.loaded(c,rotated))
+
+    @objc.python_method
+    def loaded(self,c,rotated=False):
+        self.c=c
+        self.scan.setToolTip_(None)
+        self.scan.setTextColor_(A.NSColor.labelColor())
+        self.scan.setStringValue_("Scan exposure  ·  Select FB+F to check the shutter speed.")
+        self.headroom.setStringValue_("Keep the light, ISO and aperture fixed when changing shutter speed.")
+        self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     f/{c.aperture:g}     {bw.shutter_text(c.seconds)}")
+        self.title.setToolTip_(str(c.path))
+        self.full=self.rect=(0,0,c.linear.shape[1]//2,c.linear.shape[0]//2)
+        self.turns=0
+        self.original=self.pending=None
+        self.angle=self.pending_angle=0.0
+        self.f=self.d=self.mode=None
+        self.black.setDoubleValue_(0)
+        self.blackLabel.setStringValue_("Black point    ΔD 0.000")
+        self.power.setDoubleValue_(1)
+        self.info.setStringValue_("Select a clear, even film edge for FB+F. Avoid lettering and perforations.")
+        self.stats.setStringValue_("Grayscale  ·  Gray Gamma 2.2")
+        self.endlabel.setStringValue_("White point  ·  net density")
+        self.powerlabel.setStringValue_("Midtones")
+        self.hint.setHidden_(True)
+        self.negative=Image.fromarray(np.sqrt(np.clip(sum(bw.planes(c))/float(sum(c.code_range)),0,1))*255)
+        self.preview()
+        self.status.setStringValue_("Select FB+F. The negative is rotated 180° as on the contact sheet." if rotated else "Select FB+F. The full negative appears in the original sensor orientation for sampling.")
+        self.update()
+
+    def ref_(self,s):
+        path=self.choose()
+        if path:
+            def work():
+                ref=bw.read(path)
+                bw.match(self.c,ref)
+                _,_,w,h=self.full
+                return bw.check_base(ref,(w//4,h//4,3*w//4,3*h//4))
+            self.run(work,lambda f:self.setbase(f,path.name),reference=True)
+
+    @objc.python_method
+    def scan_error(self,message):
+        self.scan.setTextColor_(A.NSColor.systemRedColor())
+        self.scan.setStringValue_("Scan  ·  "+message)
+        self.scan.setToolTip_(message)
+        self.headroom.setStringValue_("Sample rejected. Previous FB+F still active." if self.f is not None
+                                      else "Sample rejected. Select a valid FB+F area or reference.")
+
+    @objc.python_method
+    def setbase(self,result,source):
+        f,state,message,details=result
+        colors={"ok":A.NSColor.systemGreenColor(), "longer":A.NSColor.systemOrangeColor(),
+                "caution":A.NSColor.systemOrangeColor(), "warning":A.NSColor.systemRedColor()}
+        self.scan.setTextColor_(colors[state])
+        self.scan.setStringValue_("Scan  ·  "+message)
+        self.headroom.setStringValue_(details)
+        self.scan.setToolTip_(message+" If you change shutter speed, keep the light, ISO and aperture fixed and recheck FB+F.")
+        self.f=f
+        self.original=bw.density(bw.transmission(self.c,f))
+        self.d=bw.straighten(self.original,self.angle)
+        r,g,b=bw.weights(f)*100
+        self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nAutomatic RAW channel weights")
+        self.estimate_white()
+
+    def pick_(self,s):
+        self.select("FB+F")
+
+    def levelChanged_(self,s):
+        if self.mode=="the crop":
+            self.mode=None
+        self.select("the crop")
+
+    def crop_(self,s):
+        self.select("the crop")
+
+    @objc.python_method
+    def select(self,mode):
+        self.mode=None if self.mode==mode else mode
+        self.suggestion=self.pending=None
+        self.pending_angle=0.0
+        edges=None
+        if self.mode=="FB+F":
+            self.suggestion,edges=bw.suggest_base(self.c)
+        rotation=""
+        if self.mode=="the crop" and self.original is not None:
+            if self.level.state():
+                self.pending_angle=bw.frame_angle(self.original)
+                rotation="No reliable tilt detected. "
+            if self.pending_angle:
+                direction="counterclockwise" if self.pending_angle>0 else "clockwise"
+                rotation=f"Straightening {abs(self.pending_angle):.2f}° {direction}. "
+            self.pending=bw.straighten(self.original,self.pending_angle)
+            self.suggestion=bw.suggest_crop(self.pending,self.pending_angle)
+        self.preview()
+        self.status.setStringValue_(f"Drag a rectangle to select {mode}. Click the same button again to cancel." if self.mode else "Selection canceled.")
+        if self.suggestion:
+            x,y,a,b=self.suggestion
+            _,_,w,h=self.full
+            canvas=self.canvas
+            u,v=canvas.area.origin
+            sx,sy=canvas.area.size
+            canvas.mark=(u+x*sx/w,v+y*sy/h,(a-x)*sx/w,(b-y)*sy/h)
+            canvas.setNeedsDisplay_(True)
+            if self.mode=="FB+F":
+                canvas.edges=[tuple((u+px*sx/w,v+py*sy/h) for px,py in line) for line in edges]
+                stats=bw.base_spread(self.c,self.suggestion)
+                cv=stats[:,0]*100
+                self.useBase.setTitle_(f"Use FB+F  ·  {a-x} × {b-y}")
+                self.spread.setStringValue_(
+                    f"Pixel CV (%)    R {cv[0]:.2f}    G1 {cv[1]:.2f}\n"
+                    f"G2 {cv[2]:.2f}    B {cv[3]:.2f}    Tile CV ≤ {100*stats[:,1].max():.2f}%")
+                self.spread.setToolTip_("CV is standard deviation divided by mean. Tile CV measures variation across local averages.")
+                self.status.setStringValue_("Teal lines mark the image edges. Check the yellow FB+F sample, then choose Use FB+F or draw a different rectangle.")
+                self.update()
+                return
+            self.accept.setTitle_(f"Use crop  ·  {a-x} × {b-y}")
+            self.status.setStringValue_(rotation+"The yellow frame includes a safety margin. Choose Use crop, drag a new frame or click Crop to cancel.")
+        elif self.mode=="FB+F":
+            self.status.setStringValue_("No reliable uniform border sample. Draw a clear FB+F rectangle or open a separate reference.")
+        elif self.mode=="the crop":
+            self.status.setStringValue_(rotation+"Draw a crop. Automatic cropping requires FB+F and at least three distinct film edges.")
+        self.update()
+
+    def accept_(self,s):
+        if self.mode in ("the crop","FB+F") and self.suggestion is not None:
+            self.selected(self.suggestion)
+
+    @objc.python_method
+    def selected(self,rect):
+        try:
+            if self.mode=="FB+F":
+                self.setbase(bw.check_base(self.c,rect),"film edge")
+            elif self.mode:
+                x,y,a,b=rect
+                if min(a-x,b-y)<32: raise ValueError("Select a larger area.")
+                bounds=None
+                if self.pending is not None and rect!=self.suggestion:
+                    bounds=bw.film_bounds(self.pending)
+                _,_,width,height=self.full
+                adjusted=bw.inset_crop(rect,(height,width),self.pending_angle,bounds)
+                self.d=self.pending
+                self.angle=self.pending_angle
+                self.rect=adjusted
+                self.estimate_white()
+                if adjusted!=rect:
+                    l,t,r,u=adjusted
+                    self.status.setStringValue_(
+                        f"Auto inset (px)  ·  left {l-x}   right {a-r}   top {t-y}   bottom {b-u}.  "
+                        +str(self.status.stringValue()))
+        except ValueError as e:
+            if self.mode=="FB+F":
+                self.scan_error(str(e))
+            self.suggestion=None
+            self.update()
+            self.status.setStringValue_(str(e)+" Try drawing the selection again.")
+
+    def reset_(self,s):
+        self.angle=0.0
+        self.d=self.original
+        self.rect=self.full
+        self.estimate_white()
+
+    def rotate_(self,s):
+        self.mode=self.pending=None
+        self.turns=(self.turns-1)%4
+        self.preview()
+        self.update()
+        self.status.setStringValue_("Image rotated 90° clockwise.")
+
+    def resetTones_(self,s):
+        self.black.setDoubleValue_(0)
+        self.power.setDoubleValue_(1)
+        self.hist.source=None
+        self.estimate_white(reset=True)
+
+    @objc.python_method
+    def estimate_white(self,reset=False):
+        self.mode=self.pending=None
+        msg="Select FB+F to preview the positive."
+        if self.d is not None:
+            try:
+                end=bw.estimate(self.d,self.rect)
+                self.end.setMaxValue_(max(3.0,end*1.25))
+                self.end.setDoubleValue_(end)
+                msg="Tones reset to the original values for this crop." if reset else "White point estimated from the crop. Drag the black, gray or white handles below the histogram to adjust tones."
+            except ValueError as e:
+                self.end.setDoubleValue_(1)
+                msg=str(e)+" Temporary white point set to 1.0."
+        self.preview()
+        self.update()
+        self.status.setStringValue_(msg)
+
+    def resetBlack_(self,s):
+        self.black.setDoubleValue_(0)
+        self.preview()
+        self.status.setStringValue_("Black point reset to FB+F. White point and midtones are unchanged.")
+
+    def adjust_(self,s):
+        self.preview()
+        if s==self.black:
+            self.status.setStringValue_("Check the Black percentage for clipped shadows. Reset black returns to FB+F.")
+
+    @objc.python_method
+    def preview(self):
+        self.hist.setHidden_(bool(self.mode) or self.d is None)
+        if self.d is None:
+            self.hist.source=None
+        if self.mode:
+            im=self.negative
+            if self.mode=="the crop" and self.pending_angle:
+                im=im.rotate(self.pending_angle,resample=Image.Resampling.BICUBIC)
+        elif self.d is None:
+            im=self.negative.crop(self.rect)
+        else:
+            d=bw.region(self.d,self.rect)
+            e,p=self.end.doubleValue(),self.power.doubleValue()
+            limit=min(.6,e-.001)
+            black=min(self.black.doubleValue(),limit)
+            self.black.setMaxValue_(limit)
+            self.black.setDoubleValue_(black)
+            self.hist.refresh(self.d,self.rect,black,p,e)
+            self.blackLabel.setStringValue_(f"Black point    ΔD {black:.3f}")
+            self.endlabel.setStringValue_(f"White point    ΔD {e:.3f}")
+            self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
+            h,w=d.shape
+            if self.turns%2: w,h=h,w
+            self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {100*np.mean(d<=black):.2f} %   White {100*np.mean(d>=e):.2f} %")
+            im=Image.fromarray(d)
+        if not self.mode and self.turns:
+            im=im.transpose([None,Image.Transpose.ROTATE_90,Image.Transpose.ROTATE_180,Image.Transpose.ROTATE_270][self.turns])
+        im=im.copy()
+        im.thumbnail((1440,1060),Image.Resampling.BILINEAR)
+        if not self.mode and self.d is not None:
+            im=Image.fromarray(np.rint(bw.render(np.asarray(im),e,p,black)*255).astype('uint8'))
+        self.canvas.show(im.convert('L'))
+
+    def save_(self,s):
+        p=A.NSSavePanel.savePanel()
+        fmt=str(self.outputFormat.titleOfSelectedItem())
+        extensions=bw.FORMATS[fmt]
+        p.setAllowedFileTypes_(list(extensions))
+        p.setNameFieldStringValue_(self.c.path.stem+"_BW."+extensions[0])
+        if p.runModal()==A.NSModalResponseOK:
+            path=Path(p.URL().path())
+            if path.exists():
+                self.status.setStringValue_("This file already exists. Choose a new name.")
+                return
+            args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt)
+            self.run(lambda:bw.export(*args),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
+
+    def showAbout_(self,sender):
+        credits=A.NSAttributedString.alloc().initWithString_(
+            "Christer Törnkvist\nChrister@borgasundsfotografiska.se\nGNU General Public License v3 (GPL 3)")
+        A.NSApplication.sharedApplication().orderFrontStandardAboutPanelWithOptions_({
+            "ApplicationName":NAME,
+            "ApplicationVersion":VERSION,
+            "Version":"",
+            "Credits":credits,
+        })
+
+    def windowShouldClose_(self,s):
+        if self.busy or (self.browser is not None and self.browser.writing):
+            return False
+        if self.browser is not None:
+            self.browser.stop.set()
+            self.browser.win.orderOut_(None)
+        return True
+
+    def applicationShouldTerminate_(self,app):
+        return A.NSTerminateCancel if self.busy or (self.browser is not None and self.browser.writing) else A.NSTerminateNow
+
+    def applicationShouldTerminateAfterLastWindowClosed_(self,app):
+        return True
+
+
+if __name__=="__main__":
+    app=A.NSApplication.sharedApplication()
+    app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
+    owner=Window.alloc().init()
+    owner.build()
+    app.setDelegate_(owner)
+    menu=A.NSMenu.alloc().init()
+    appmenu=A.NSMenu.alloc().initWithTitle_(NAME)
+    menu.addItemWithTitle_action_keyEquivalent_(NAME,None,"").setSubmenu_(appmenu)
+    appmenu.addItemWithTitle_action_keyEquivalent_(f"About {NAME}","showAbout:","").setTarget_(owner)
+    appmenu.addItem_(A.NSMenuItem.separatorItem())
+    appmenu.addItemWithTitle_action_keyEquivalent_(f"Quit {NAME}","terminate:","q")
+    app.setMainMenu_(menu)
+    if len(sys.argv)>1 and sys.argv[1]=="--check-sheet":
+        import contacts
+        browser=ContactWindow.alloc().init()
+        browser.build(owner)
+        owner.browser=browser
+        items=contacts.reopen(Path(sys.argv[2]),Path(sys.argv[3]))
+        browser.restored(items)
+        browser.pick_(browser.tiles[0][0])
+        assert browser.convert.isEnabled()
+        browser.rotateButton.performClick_(None)
+        assert browser.rotated!=items[0].rotated and browser.selected==0
+        assert np.array_equal(browser.items[0].pixels,items[0].pixels[::-1,::-1])
+        selected=browser.items[browser.selected]
+        assert selected.rotated==browser.rotated
+        owner.loaded(bw.read(selected.path,selected.rotated),selected.rotated)
+        raw=bw.read(selected.path)
+        for actual,original in zip(bw.planes(owner.c),bw.planes(raw)):
+            assert np.array_equal(actual,original[::-1,::-1] if selected.rotated else original)
+        assert owner.c.path==selected.path and owner.d is None and owner.rect==owner.full
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"check.tif"
+            jpg=out.with_suffix(".jpg")
+            contacts.save(jpg,browser.items)
+            previews=contacts.reopen(jpg,selected.path.parent)
+            assert previews[0].rotated==selected.rotated and previews[0].path==selected.path
+            contacts.save(out,browser.items)
+            restored=contacts.reopen(out,selected.path.parent)
+            assert len(restored)==len(items) and restored[0].rotated==selected.rotated
+            assert all(np.array_equal(a.pixels,b.pixels) for a,b in zip(restored,browser.items))
+        print("Contact sheet OK",len(items),selected.path.name)
+    elif len(sys.argv)>1 and sys.argv[1]=="--check":
+        owner.loaded(bw.read(Path(sys.argv[2])))
+        owner.pick_(None)
+        if sys.argv[4]=="auto":
+            assert owner.useBase.isEnabled() and not owner.useBase.isHidden()
+            print(owner.suggestion,owner.spread.stringValue())
+            owner.accept_(None)
+        else:
+            owner.selected(tuple(map(int,sys.argv[4].split(","))))
+        owner.crop_(None)
+        if sys.argv[5]=="auto":
+            assert owner.accept.isEnabled() and not owner.accept.isHidden()
+            print(owner.suggestion,owner.pending_angle)
+            owner.accept_(None)
+        else:
+            owner.selected(tuple(map(int,sys.argv[5].split(","))))
+        owner.rotate_(None)
+        owner.rotate_(None)
+        assert owner.save.isEnabled()
+        before=(owner.rect,owner.angle,owner.turns,owner.hist.points,owner.hist.high)
+        base=owner.f.copy()
+        owner.black.setDoubleValue_(-.1)
+        owner.power.setDoubleValue_(.75)
+        owner.end.setDoubleValue_(owner.end.maxValue())
+        owner.adjust_(owner.end)
+        owner.toneReset.performClick_(None)
+        assert before==(owner.rect,owner.angle,owner.turns,owner.hist.points,owner.hist.high)
+        assert owner.power.doubleValue()==1 and owner.black.doubleValue()==0
+        assert np.array_equal(base,owner.f)
+        print(owner.scan.stringValue(),owner.headroom.stringValue())
+        print(owner.info.stringValue(),owner.stats.stringValue())
+        if "--black" in sys.argv:
+            owner.black.setDoubleValue_(float(sys.argv[sys.argv.index("--black")+1]))
+            owner.adjust_(owner.black)
+            print(owner.blackLabel.stringValue(),owner.stats.stringValue())
+        assert owner.outputFormat.titleOfSelectedItem()=="TIFF 16-bit"
+        for fmt in (bw.FORMATS if "--formats" in sys.argv else ["TIFF 16-bit"]):
+            owner.outputFormat.selectItemWithTitle_(fmt)
+            out=Path(sys.argv[3])
+            if fmt=="TIFF 8-bit":
+                out=out.with_name(out.stem+"_8.tif")
+            elif fmt=="JPEG":
+                out=out.with_suffix(".jpg")
+            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()))
+    else:
+        owner.win.makeKeyAndOrderFront_(None)
+        app.activateIgnoringOtherApps_(True)
+        AppHelper.runEventLoop()
