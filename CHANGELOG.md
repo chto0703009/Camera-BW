@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.10.2
+
+- The sidebar now follows the histogram order from black point through midtones to white point.
+
 ## 0.10.1
 
 - Both windows support resizing and native macOS full screen.
