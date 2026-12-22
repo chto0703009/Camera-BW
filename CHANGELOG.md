@@ -1,5 +1,12 @@
 # Camera-BW release notes
 
+## 0.10.0
+
+- Full visible sensor resolution for grayscale JPEG, TIFF 8-bit and TIFF 16-bit. No upscaling.
+- Per-site FB+F normalization with local weighting in smooth areas. Image texture and noise can differ from 0.9.0.
+- Histogram, crop coordinates and output dimensions now use the visible sensor grid. Contact sheets remain small.
+- Rotation preserves the exact positions of individual sensor sites. The app caches preview pixels and exports in strips.
+
 ## 0.9.0
 
 - Standalone project with an isolated Python environment and included RAW helpers for Apple Silicon and Intel.

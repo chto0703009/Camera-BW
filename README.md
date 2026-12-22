@@ -1,4 +1,4 @@
-# Camera-BW 0.9.0
+# Camera-BW 0.10.0
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -47,18 +47,19 @@ The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 Δ
 
 ## RAW processing
 
-For each 2 × 2 Bayer block, the app divides the sum of the four black-corrected samples by the sum of the four FB+F channel medians. This is equivalent to normalizing each channel by its film base and weighting it by its share of the total base signal. The model assumes neutral film, equal gain and dominant photon noise. It omits spectral modeling, demosaicing, measured noise correction and illumination correction.
+Camera-BW converts each visible RAW photosite into one grayscale pixel. It divides the black-corrected reading by the FB+F median for its own channel (R, G1, G2 or B). This assumes the developed image is neutral. Tint, uneven illumination or a poor FB+F sample may cause a fine grid pattern.
 
-Each block produces one pixel, halving both dimensions. Net density is D = −log10(max(T, 0.000001)), where T is transmission. For black point B and white point W, the grayscale code before compression is round(maximum × clip((D − B) / (W − B), 0, 1)^exponent). The maximum is 255 for 8-bit output and 65535 for 16-bit output. This produces a tonal rendering without calibrating scene luminance.
+In smooth areas a symmetric 3 × 3 neighborhood combines the four Bayer phases in proportion to their FB+F signals. As a site differs from this local estimate by 0.5% to 2%, the app progressively restores its individual reading. Stronger differences retain the site reading. More grain and noise may be visible than with the previous four-site average.
+
+Net density is D = −log10(max(T, 0.000001)), where T is transmission. For black point B and white point W, the grayscale code before compression is round(maximum × clip((D − B) / (W − B), 0, 1)^exponent). The maximum is 255 for 8-bit output and 65535 for 16-bit output.
 
 ## Example 898
 
-Coordinates are zero-based Bayer blocks in left, top, right, bottom order, excluding the right and bottom bounds. Verify that the film edge is representative.
+The full visible frame is 8736 × 5856 pixels. To keep it, skip cropping or click **Reset** under **Frame**. Contact sheets and screen previews remain downsized. The export uses the full pixel grid inside the crop. Coordinates below are pixels in left, top, right, bottom order with exclusive right and bottom bounds.
 
-- FB+F sample [4240, 1100, 4320, 1900]. Turn the result 180°.
-- Manual crop [70, 78, 4170, 2798] without straightening. Default white point ΔD 1.106416 and exponent 1.
-- Suggested crop without straightening [69, 72, 4173, 2808].
-- Suggested crop after straightening 0.436° counterclockwise [63, 71, 4179, 2815].
+- Manual FB+F sample [8480, 2200, 8640, 3800]. Turn the result 180°.
+- Manual crop [140, 156, 8340, 5596] without straightening. White point ΔD 1.119187.
+- With automatic FB+F and straightening, the suggested crop measures 8241 × 5494 pixels.
 
 ## Development
 

@@ -21,8 +21,48 @@ class Inversion(unittest.TestCase):
         c.linear[100:]*=.1
         t=bw.transmission(c,f)
         np.testing.assert_allclose(t,bw.transmission(c,f,100*bw.weights(f)),rtol=1e-6)
-        self.assertAlmostEqual(bw.estimate(bw.density(t),(0,0,100,100)),1,places=5)
-        np.testing.assert_allclose(bw.render(bw.density(t),1)[::50,0],[0,1],atol=1e-6)
+        self.assertAlmostEqual(bw.estimate(bw.density(t),(0,0,200,200)),1,places=5)
+        np.testing.assert_allclose(bw.render(bw.density(t),1)[::100,0],[0,1],atol=1e-6)
+
+    def test_native_sites(self):
+        c,f=fixture()
+        c.linear*=.8
+        c.linear[100,100:102]=[.2*f[0],.4*f[1]]
+        c.linear[101,100:102]=[.1*f[2],.6*f[3]]
+        t=bw.transmission(c,f)
+        self.assertEqual(t.shape,c.linear.shape)
+        np.testing.assert_allclose(t[100:102,100:102],[[.2,.4],[.1,.6]],atol=1e-6)
+        np.testing.assert_allclose(t[:40],.8,atol=1e-6)
+
+    def test_full_rotation_and_stripe_boundaries(self):
+        c,f=fixture()
+        for h,w in ((512,300),(513,301),(514,301),(513,300)):
+            c.rotated=False
+            c.linear=np.tile(f.reshape(2,2),((h+1)//2,(w+1)//2))[:h,:w].astype('float32')
+            c.linear*=np.random.default_rng(42).uniform(.485,.515,(h,w))
+            t=bw.transmission(c,f)
+            self.assertEqual(t.shape,(h,w))
+            c.rotated=True
+            c.linear=c.linear[::-1,::-1]
+            np.testing.assert_allclose(bw.transmission(c,f),t[::-1,::-1],atol=1e-6)
+
+    def test_channel_weights_in_flat_regions(self):
+        c,f=fixture()
+        c.linear[::2,::2]*=.998
+        np.testing.assert_allclose(bw.transmission(c,f),1-.002*f[0]/sum(f),atol=1e-6)
+        self.assertEqual(bw.sample_cells((1,5,39,49)),(1,3,19,24))
+
+    def test_native_export(self):
+        c,f=fixture()
+        c.linear[1::2,:]*=.25
+        d=bw.density(bw.transmission(c,f))
+        with TemporaryDirectory() as folder:
+            out=Path(folder)/"native.tif"
+            bw.export(out,d,(0,0,200,200),1,1,0)
+            a=tifffile.imread(out)
+            self.assertEqual(a.shape,c.linear.shape)
+            self.assertTrue(np.all(a[::2]<2))
+            self.assertTrue(np.all(a[1::2]>39000))
 
     def test_estimated_white(self):
         d=np.full((100,100),1.0,dtype=np.float32)

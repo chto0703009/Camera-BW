@@ -34,7 +34,10 @@ class BWHistogram(A.NSView):
             self.high=max(.8,white*1.25)
             x,y,r,b=rect
             crop=data[y:b,x:r]
-            counts=np.histogram(np.clip(crop,self.low,self.high),bins=700,range=(self.low,self.high))[0]
+            counts=np.zeros(700,dtype=np.int64)
+            for row in range(0,len(crop),256):
+                band=np.clip(crop[row:row+256],self.low,self.high)
+                counts+=np.histogram(band,bins=700,range=(self.low,self.high))[0]
             # Compress tall peaks so low-frequency shadows remain visible.
             self.bars=np.sqrt(counts/max(1,counts.max()))
         self.setNeedsDisplay_(True)

@@ -241,8 +241,9 @@ class Window(NSObject):
         self.headroom.setStringValue_("Keep the light, ISO and aperture fixed when changing shutter speed.")
         self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     f/{c.aperture:g}     {bw.shutter_text(c.seconds)}")
         self.title.setToolTip_(str(c.path))
-        self.full=self.rect=(0,0,c.linear.shape[1]//2,c.linear.shape[0]//2)
+        self.full=self.rect=(0,0,c.linear.shape[1],c.linear.shape[0])
         self.turns=0
+        self.thumbnail_key=self.thumbnail=None
         self.original=self.pending=None
         self.angle=self.pending_angle=0.0
         self.f=self.d=self.mode=None
@@ -266,7 +267,7 @@ class Window(NSObject):
                 ref=bw.read(path)
                 bw.match(self.c,ref)
                 _,_,w,h=self.full
-                return bw.check_base(ref,(w//4,h//4,3*w//4,3*h//4))
+                return bw.check_base(ref,bw.sample_cells((w//4,h//4,3*w//4,3*h//4)))
             self.run(work,lambda f:self.setbase(f,path.name),reference=True)
 
     @objc.python_method
@@ -287,10 +288,11 @@ class Window(NSObject):
         self.headroom.setStringValue_(details)
         self.scan.setToolTip_(message+" If you change shutter speed, keep the light, ISO and aperture fixed and recheck FB+F.")
         self.f=f
+        self.thumbnail_key=None
         self.original=bw.density(bw.transmission(self.c,f))
         self.d=bw.straighten(self.original,self.angle)
         r,g,b=bw.weights(f)*100
-        self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nAutomatic RAW channel weights")
+        self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nFull resolution · Local RAW weights")
         self.estimate_white()
 
     def pick_(self,s):
@@ -311,7 +313,10 @@ class Window(NSObject):
         self.pending_angle=0.0
         edges=None
         if self.mode=="FB+F":
-            self.suggestion,edges=bw.suggest_base(self.c)
+            cells,edges=bw.suggest_base(self.c)
+            if cells:
+                self.suggestion=tuple(2*v for v in cells)
+                edges=[tuple((2*x,2*y) for x,y in edge) for edge in edges]
         rotation=""
         if self.mode=="the crop" and self.original is not None:
             if self.level.state():
@@ -334,7 +339,7 @@ class Window(NSObject):
             canvas.setNeedsDisplay_(True)
             if self.mode=="FB+F":
                 canvas.edges=[tuple((u+px*sx/w,v+py*sy/h) for px,py in line) for line in edges]
-                stats=bw.base_spread(self.c,self.suggestion)
+                stats=bw.base_spread(self.c,bw.sample_cells(self.suggestion))
                 cv=stats[:,0]*100
                 self.useBase.setTitle_(f"Use FB+F  ·  {a-x} × {b-y}")
                 self.spread.setStringValue_(
@@ -360,7 +365,7 @@ class Window(NSObject):
     def selected(self,rect):
         try:
             if self.mode=="FB+F":
-                self.setbase(bw.check_base(self.c,rect),"film edge")
+                self.setbase(bw.check_base(self.c,bw.sample_cells(rect)),"film edge")
             elif self.mode:
                 x,y,a,b=rect
                 if min(a-x,b-y)<32: raise ValueError("Select a larger area.")
@@ -441,7 +446,7 @@ class Window(NSObject):
             if self.mode=="the crop" and self.pending_angle:
                 im=im.rotate(self.pending_angle,resample=Image.Resampling.BICUBIC)
         elif self.d is None:
-            im=self.negative.crop(self.rect)
+            im=self.negative if self.rect==self.full else self.negative.crop(tuple(round(v/2) for v in self.rect))
         else:
             d=bw.region(self.d,self.rect)
             e,p=self.end.doubleValue(),self.power.doubleValue()
@@ -455,14 +460,29 @@ class Window(NSObject):
             self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
             h,w=d.shape
             if self.turns%2: w,h=h,w
-            self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {100*np.mean(d<=black):.2f} %   White {100*np.mean(d>=e):.2f} %")
-            im=Image.fromarray(d)
+            # Keep only a display-sized image between slider updates. Compute
+            # clipping on all sites, and only when its threshold changes.
+            key=(id(self.d),self.rect,self.turns)
+            if self.thumbnail_key!=key:
+                im=Image.fromarray(d)
+                im.thumbnail((1060,1440) if self.turns%2 else (1440,1060),Image.Resampling.BILINEAR)
+                self.thumbnail=np.rot90(np.asarray(im),self.turns)
+                self.thumbnail_key=key
+                self.last_black=self.last_white=None
+            if self.last_black!=black:
+                self.pct_black=100*np.count_nonzero(d<=black)/d.size
+                self.last_black=black
+            if self.last_white!=e:
+                self.pct_white=100*np.count_nonzero(d>=e)/d.size
+                self.last_white=e
+            self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {self.pct_black:.2f} %   White {self.pct_white:.2f} %")
+            pixels=bw.render(self.thumbnail,e,p,black)
+            self.canvas.show(Image.fromarray(np.rint(pixels*255).astype('uint8')))
+            return
         if not self.mode and self.turns:
             im=im.transpose([None,Image.Transpose.ROTATE_90,Image.Transpose.ROTATE_180,Image.Transpose.ROTATE_270][self.turns])
         im=im.copy()
         im.thumbnail((1440,1060),Image.Resampling.BILINEAR)
-        if not self.mode and self.d is not None:
-            im=Image.fromarray(np.rint(bw.render(np.asarray(im),e,p,black)*255).astype('uint8'))
         self.canvas.show(im.convert('L'))
 
     def save_(self,s):
@@ -533,8 +553,7 @@ if __name__=="__main__":
         assert selected.rotated==browser.rotated
         owner.loaded(bw.read(selected.path,selected.rotated),selected.rotated)
         raw=bw.read(selected.path)
-        for actual,original in zip(bw.planes(owner.c),bw.planes(raw)):
-            assert np.array_equal(actual,original[::-1,::-1] if selected.rotated else original)
+        assert np.array_equal(owner.c.linear,raw.linear[::-1,::-1] if selected.rotated else raw.linear)
         assert owner.c.path==selected.path and owner.d is None and owner.rect==owner.full
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -557,6 +576,7 @@ if __name__=="__main__":
             owner.accept_(None)
         else:
             owner.selected(tuple(map(int,sys.argv[4].split(","))))
+        assert owner.d.shape==owner.c.linear.shape
         owner.crop_(None)
         if sys.argv[5]=="auto":
             assert owner.accept.isEnabled() and not owner.accept.isHidden()

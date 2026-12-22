@@ -42,7 +42,7 @@ work=$(mktemp -d)
 .venv/bin/python main.py --check "$RAW" "$work/proof.tif" auto auto --formats
 ```
 
-If detection fails, replace either auto argument with x0,y0,x1,y1 in Bayer blocks. The first box selects FB+F and the second selects the crop. The test rotates the output twice, verifies Reset tones and writes three formats. To test a saved sheet, use `.venv/bin/python main.py --check-sheet "$SHEET" "$RAW_FOLDER"` with a sheet whose first RAW is available.
+If detection fails, replace either auto argument with x0,y0,x1,y1 in visible sensor pixels (double both axes for coordinates from version 0.9.0). The first box selects FB+F and the second selects the crop. The test rotates the output twice, verifies Reset tones and writes three formats. To test a saved sheet, use `.venv/bin/python main.py --check-sheet "$SHEET" "$RAW_FOLDER"` with a sheet whose first RAW is available.
 
 ## Release a Universal 2 build
 

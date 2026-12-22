@@ -17,10 +17,23 @@ def read(path, rotated=False):
     for i, (r, k) in enumerate(POSITIONS):
         c.linear[r::2, k::2] *= c.code_range[i]
     if rotated:
-        # Reverse whole Bayer cells so R, G1, G2 and B keep their identities.
-        for plane in planes(c):
-            plane[:] = plane[::-1, ::-1].copy()
+        c.linear = c.linear[::-1, ::-1]
+    c.rotated = rotated
     return c
+
+
+def site_positions(c):
+    """Locate R, G1, G2, B after a physical 180 degree flip, including odd edges."""
+    if not getattr(c, 'rotated', False):
+        return POSITIONS
+    h,w=c.linear.shape
+    return tuple(((h-1-r)%2,(w-1-k)%2) for r,k in POSITIONS)
+
+
+def sample_cells(rect):
+    """Only sample complete Bayer cells inside a visible-pixel selection."""
+    x,y,a,b=rect
+    return (x+1)//2,(y+1)//2,a//2,b//2
 
 
 def planes(c, rect=None):
@@ -28,7 +41,7 @@ def planes(c, rect=None):
     x, y, a, b = rect or (0, 0, w, h)
     if not (0 <= x < a <= w and 0 <= y < b <= h):
         raise ValueError("Keep the selection inside the image.")
-    return [c.linear[2*y+r:2*b:2, 2*x+k:2*a:2] for r,k in POSITIONS]
+    return [c.linear[2*y+r:2*b:2, 2*x+k:2*a:2] for r,k in site_positions(c)]
 
 
 def match(c, ref):
@@ -128,15 +141,42 @@ def weights(f):
 
 
 def transmission(c, f, rgb=None):
-    p = planes(c)
-    if rgb is None:
-        # Sum(N_i)/sum(F_i) = sum((F_i/sum(F)) * N_i/F_i).
-        return (p[0]+p[1]+p[2]+p[3])/float(sum(f))
-    w = np.asarray(rgb, dtype=float)
-    if w.shape != (3,) or not np.isfinite(w).all() or min(w)<0 or not np.isclose(sum(w),100):
-        raise ValueError("Enter three nonnegative weights that add up to 100.")
-    return (p[0]*(float(w[0]/f[0])) + (p[1]+p[2])*float(w[1]/(f[1]+f[2])) +
-            p[3]*float(w[2]/f[3])) / 100
+    """One grayscale sample per site, with local weighting in smooth areas."""
+    f=np.asarray(f,dtype=np.float32)
+    if f.shape!=(4,) or not np.all(np.isfinite(f) & (f>0)):
+        raise ValueError("Check all four FB+F channel levels.")
+    weights4=f/f.sum()
+    if rgb is not None:
+        w=np.asarray(rgb,dtype=float)
+        if w.shape!=(3,) or not np.isfinite(w).all() or w.min()<0 or not np.isclose(w.sum(),100):
+            raise ValueError("Enter three nonnegative weights that add up to 100.")
+        weights4=np.array([w[0],*(w[1]*f[1:3]/f[1:3].sum()),w[2]],dtype=np.float32)/100
+
+    # Keep the actual measurement at each position. The local estimate uses
+    # a symmetric 1:2:1 kernel on each axis, giving equal spatial support
+    # to each Bayer phase before applying the signal weights.
+    positions=site_positions(c)
+    out=np.empty(c.linear.shape,dtype=np.float32)
+    h=out.shape[0]
+    for start in range(0,h,256):
+        stop=min(start+256,h)
+        rows=c.linear[max(0,start-1):min(h,stop+1)]
+        raw=np.pad(rows,((int(start==0),int(stop==h)),(1,1)),mode='reflect')
+        scaled=np.empty_like(raw,dtype=np.float32)
+        for (r,k),base,weight in zip(positions,f,weights4):
+            sl=np.s_[1-r::2,1-k::2]
+            scaled[sl]=raw[sl]*(weight/base)
+        across=(scaled[:,:-2]+scaled[:,2:])*.5+scaled[:,1:-1]
+        mean=(across[:-2]+across[2:])*.5+across[1:-1]
+        site=out[start:stop]
+        for (r,k),base in zip(positions,f):
+            site[r::2,k::2]=raw[1+r:-1:2,1+k:-1:2]/base
+        # Fade out smoothing at fine detail. Above 2% local contrast use
+        # the original normalized photosite, including one-pixel features.
+        delta=site-mean
+        blend=np.clip((np.abs(delta)/np.maximum(np.abs(mean),.001)-.005)/.015,0,1)
+        np.copyto(site,mean+blend*delta,where=blend<1)
+    return out
 
 
 def density(t):
@@ -182,8 +222,11 @@ def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit"):
     if fmt not in FORMATS or path.suffix.lower()[1:] not in FORMATS[fmt]:
         raise ValueError("Choose a filename matching the selected format.")
     dtype=np.uint16 if fmt=="TIFF 16-bit" else np.uint8
-    pixels=np.rint(render(region(d,rect),endpoint,power,black)*np.iinfo(dtype).max).astype(dtype)
-    pixels=np.ascontiguousarray(np.rot90(pixels,turns))
+    view=np.rot90(region(d,rect),turns)
+    pixels=np.empty(view.shape,dtype=dtype)
+    for y in range(0,len(view),256):
+        tones=render(view[y:y+256],endpoint,power,black)
+        pixels[y:y+256]=np.rint(tones*np.iinfo(dtype).max)
     profile=GRAY.read_bytes()
     with path.open('xb') as stream:
         try:
