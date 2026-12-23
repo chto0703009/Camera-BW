@@ -1,4 +1,4 @@
-# Camera-BW 0.15.1
+# Camera-BW 0.16.0
 
 Camera-BW turns camera scans of black-and-white film into positive photographs on macOS. Make a PDF contact sheet for a roll, double-click a frame to open the original scan, and export a grayscale JPEG or 8-bit or 16-bit TIFF.
 
@@ -24,7 +24,7 @@ Open HEIC and HEIF negatives or use RAW files such as CR2, CR3, NEF, ARW, DNG, R
 
 Frame slightly wider than the exposed image. Keep a clean strip of clear developed film in view for the film base plus fog (FB+F) measurement. Including all four edges also helps the app straighten and crop the image.
 
-If no clean border is visible, photograph clear, unexposed film from the same developed roll separately. Cover the central half of the frame with clear film. Keep the camera, image size, lighting, ISO, aperture and shutter speed unchanged. Load that RAW with **Open separate FB+F RAW…**.
+If no clean border is visible, photograph clear, unexposed film from the same developed roll separately. Cover the central half of the frame with clear film. Keep the camera, image size, lighting, ISO, aperture and shutter speed unchanged. Load that RAW with **Separate FB+F…**.
 
 A VALOI holder and a CS-LITE set to white light are one example. The exact lamp is optional. Use even, stable illumination and keep the film flat and parallel to the camera sensor.
 
@@ -36,7 +36,7 @@ Drag an edge or corner to resize the main window or contact sheet. Click the gre
 
 1. Click **Open scan…** and select a scan of your negative.
 2. Choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
-3. For RAW only, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height. If a manual lens reports no aperture, verify that both scans used the same setting.
+3. For RAW only, click **Separate FB+F…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height. If a manual lens reports no aperture, verify that both scans used the same setting.
 4. Click **Crop**. Inspect the yellow frame and choose **Use crop**, or drag your own rectangle. Click **Crop** again to cancel. Use **Turn 90°** to rotate the result clockwise.
 5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000), the midtone exponent to 1.00 and white to the original estimate for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
 6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save. Confirm **Replace** to overwrite an existing export. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
@@ -48,6 +48,18 @@ The teal lines show the estimated boundaries of the exposed frame. The yellow re
 The detector follows the orientation selected on the contact sheet. It requires a supported transition on at least three sides, then compares intact rectangles near the observed edges. Each rectangle must contain at least 256 Bayer cells. It checks all four channels independently. Pixel CV is the standard deviation divided by the mean. Tile CV compares local means across the rectangle, using tiles of roughly 8 × 8 cells.
 
 The initial thresholds for automatic selection are 3.5% pixel CV, 1.3% tile CV and a maximum 4% deviation of any tile mean from its channel mean. These are working limits for the proposal. A uniform patch can still be the wrong material. No values are combined across disconnected areas. The selected rectangle is measured again at full resolution when accepted.
+
+## Flat field
+
+Uneven light and lens falloff shift the measured density across the frame. A flat field corrects this for RAW scans.
+
+1. Remove the film and any holder edges from the frame. Photograph the bare light source with the same camera, lens, focus, distance, aperture and light as the scans. The shutter speed may differ. Avoid clipping.
+2. Open a scan, click **Flat field…** and choose that RAW. Then select FB+F. Adding or removing a flat field resets FB+F, the crop and the tones.
+3. The flat field stays active for the scans you open next, until you click **Remove flat field** or quit. A scan with another camera, image size or aperture opens without correction, and the status line says so.
+
+The app checks camera, image size and aperture. It cannot check the lens, focus, distance or light. It rejects flat fields that are clipped, too dark, not blank or that fall off by more than 2 EV.
+
+Each Bayer channel is measured as medians of tiles of about 128 × 128 cells and interpolated between tile centers. The correction therefore covers gradual changes in light and color. It does not remove dust or add the noise of the flat field. Clipping and headroom are still judged on the original sensor values. A separate FB+F reference receives the same correction. HEIF scans and contact sheets are not corrected.
 
 ## Straightening and cropping
 
@@ -83,13 +95,13 @@ In smooth areas a symmetric 3 × 3 neighborhood combines the four Bayer phases i
 
 Net density is D = −log10(max(T, 0.000001)), where T is transmission. Clip D to the black and white points B and W. Density mode uses (D − B) / (W − B). Linear inversion estimates relative exposure as (10^((D − B)/γ) − 1) / (10^((W − B)/γ) − 1) and applies Gray Gamma 2.2 encoding. Both modes then apply the midtone exponent. The linear model assumes a constant film slope and does not model the toe or shoulder.
 
-## Example 898
+## Example 903
 
-The full visible frame is 8736 × 5856 pixels. To keep it, skip cropping or click **Reset** under **Frame**. Contact sheets and screen previews remain downsized. The export uses the full pixel grid inside the crop. Coordinates below are pixels in left, top, right, bottom order with exclusive right and bottom bounds.
+The full visible frame is 8736 × 5856 pixels. To keep it, skip cropping or click **Reset** under **Frame**. Contact sheets and screen previews remain downsized. The export uses the full pixel grid inside the crop. Coordinates below are pixels in left, top, right, bottom order with exclusive right and bottom bounds, in the original sensor orientation.
 
-- Manual FB+F sample [8480, 2200, 8640, 3800]. Turn the result 180°.
-- Manual crop [140, 156, 8340, 5596] without straightening. White point ΔD 1.119187.
-- With automatic FB+F and straightening, the suggested crop measures 8241 × 5494 pixels.
+- Suggested FB+F sample [8496, 4272, 8696, 5088]. Scan exposure 1/25 s with 0.754 EV headroom in G2.
+- Suggested crop [188, 133, 8411, 5615] after straightening by 0.54°. It measures 8223 × 5482 pixels.
+- Estimated white point ΔD 1.288. Turn the result 180°.
 
 ## Development
 

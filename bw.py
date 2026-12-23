@@ -43,12 +43,13 @@ def sample_cells(rect):
     return (x+1)//2,(y+1)//2,a//2,b//2
 
 
-def planes(c, rect=None):
+def planes(c, rect=None, data=None):
+    data = c.linear if data is None else data
     h, w = np.array(c.linear.shape)//2
     x, y, a, b = rect or (0, 0, w, h)
     if not (0 <= x < a <= w and 0 <= y < b <= h):
         raise ValueError("Keep the selection inside the image.")
-    return [c.linear[2*y+r:2*b:2, 2*x+k:2*a:2] for r,k in site_positions(c)]
+    return [data[2*y+r:2*b:2, 2*x+k:2*a:2] for r,k in site_positions(c)]
 
 
 def match(c, ref):
@@ -132,13 +133,17 @@ def check_base(c,rect):
         return np.full(4,med),("caution" if clipped else "ok"),message,"Rendered luminance · RAW exposure advice unavailable."
     values,margins,clipped=[],[],[]
     weak=uneven=False
-    for p,limit in zip(planes(c,rect),c.code_range):
+    # Flat field changes levels, never saturation. Judge clipping, headroom and
+    # signal strength on the sensor values and FB+F on the corrected values.
+    measured=planes(c,rect,getattr(c,"sensor",None))
+    for p,q,limit in zip(planes(c,rect),measured,c.code_range):
         if min(p.shape)<8:
             raise ValueError("Select a larger area on the film edge.")
-        lo,med,hi,peak=np.percentile(p,[5,50,95,99.9],method="hazen")
-        weak |= med < limit*MIN_SIGNAL
-        uneven |= hi-lo > .25*max(med,1) and med>=limit*MIN_SIGNAL
-        clipped.append(float(np.mean(p>=limit)))
+        lo,med,hi=np.percentile(p,[5,50,95],method="hazen")
+        signal,peak=np.percentile(q,[50,99.9],method="hazen")
+        weak |= signal < limit*MIN_SIGNAL
+        uneven |= hi-lo > .25*max(med,1) and signal>=limit*MIN_SIGNAL
+        clipped.append(float(np.mean(q>=limit)))
         margins.append(math.log2(float(limit)/max(1.,float(peak))))
         values.append(float(med))
     if max(values)<=0:

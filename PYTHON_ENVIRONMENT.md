@@ -28,6 +28,7 @@ Sync and rebuild retain a timestamped backup and restore the old environment if 
 | --- | --- |
 | main.py, histogram.py | AppKit windows, selections, live preview, histogram and export controls |
 | camerabw/exposure.py | RAW decoding, black levels and shutter metadata |
+| camerabw/flat.py | Flat field measurement and correction per Bayer channel |
 | bw.py | FB+F, channel weights, scan exposure, density, crop and export |
 | contacts.py, contact_window.py | Contact sheet generation, reopening, rotation and RAW selection |
 | app_info.py, VERSION | Bundle identity and release version |

@@ -20,6 +20,7 @@ build_dmg.sh
 bw.py
 camerabw/__init__.py
 camerabw/exposure.py
+camerabw/flat.py
 camerabw/heif.py
 contact_window.py
 contacts.py
@@ -34,6 +35,7 @@ requirements.txt
 setup.sh
 test_bw.py
 test_contacts.py
+test_flat.py
 test_heif.py
 test_histogram.py
 test_raw.py

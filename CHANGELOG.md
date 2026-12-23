@@ -1,5 +1,11 @@
 # Camera-BW release notes
 
+## 0.16.0
+
+- Correct uneven light and lens falloff in RAW scans with a flat field. The correction is smooth, separate for each Bayer channel and stays active for the scans you open next.
+- The guide uses frame 903 as its example.
+- The FB+F reference button is now called Separate FB+F….
+
 ## 0.15.1
 
 - Correct repeating Bayer black levels in both RAW helpers. Reject unsupported patterns and add synthetic DNG tests.

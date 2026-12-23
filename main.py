@@ -13,7 +13,7 @@ import bw
 from app_info import NAME, VERSION
 from histogram import BWHistogram, histogram_data
 from contact_window import ContactWindow
-from camerabw import heif
+from camerabw import heif, flat as flatfield
 
 
 class Canvas(A.NSView):
@@ -193,7 +193,11 @@ class Window(NSObject):
         self.open=btn("Open scan…","open",752,612,116)
         self.contacts=btn("Contact sheet…","contacts",868,612,144)
         self.browser=None
-        self.ref=btn("Open separate FB+F RAW…","ref",752,577,260)
+        self.ref=btn("Separate FB+F…","ref",752,577,130)
+        self.ref.setToolTip_("Open a separate FB+F RAW taken with the same camera settings and light.")
+        self.flat=None
+        self.flatButton=btn("Flat field…","flat",882,577,130)
+        self.flatButton.setToolTip_("Correct uneven light with a RAW of the bare light source. Use the same camera, lens, focus, aperture and light.")
         self.perspective=A.NSButton.checkboxWithTitle_target_action_("Auto perspective",self,"perspectiveChanged:")
         self.perspective.setState_(1)
         self.perspective.setToolTip_("Use four film edges after FB+F. Switching resets the crop and straightening.")
@@ -280,6 +284,8 @@ class Window(NSObject):
     def update(self):
         phone=getattr(self.c,"heif",False)
         self.ref.setHidden_(phone)
+        self.flatButton.setHidden_(phone)
+        self.flatButton.setTitle_("Flat field…" if self.flat is None else "Remove flat field")
         self.perspective.setHidden_(not phone)
         for v in self.controls:
             ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
@@ -288,6 +294,8 @@ class Window(NSObject):
                 ready=phone and self.d is not None and not self.mode and (v==self.compCheck or bool(self.compCheck.state()))
             if v==self.perspective:
                 ready=phone and not self.mode
+            if v==self.flatButton:
+                ready=self.c is not None and not phone and not self.mode
             if v==self.method:
                 ready=not self.mode
             if v in (self.filmGamma,self.gammaReset):
@@ -350,7 +358,53 @@ class Window(NSObject):
 
     @objc.python_method
     def open_path(self,path,rotated=False):
-        self.run(lambda:bw.read(path,rotated),lambda c:self.loaded(c,rotated))
+        flat=self.flat
+        def work():
+            c=bw.read(path,rotated)
+            note=""
+            if flat is not None and not getattr(c,"heif",False):
+                try:
+                    note=self.flat_note(flat,flatfield.apply(c,flat))
+                except ValueError as error:
+                    note=f"Flat field not applied. {error}"
+            return c,note
+        def done(result):
+            c,note=result
+            self.loaded(c,rotated)
+            if note:
+                self.status.setStringValue_(note+" Select FB+F.")
+        self.run(work,done)
+
+    @objc.python_method
+    def flat_note(self,flat,known):
+        note=f"Flat field {flat.path.name} corrects up to {flat.falloff:.2f} EV of falloff."
+        return note if known else note+" Aperture unknown. Check that both shots used the same setting."
+
+    def flat_(self,s):
+        scan=self.c
+        rotated=getattr(scan,"rotated",False)
+        if self.flat is not None:
+            def removed(_):
+                self.flat=None
+                self.loaded(scan,rotated)
+                self.status.setStringValue_("Flat field removed. Select FB+F again.")
+            self.run(lambda:flatfield.remove(scan),removed)
+            return
+        path=self.choose(reference=True)
+        if path:
+            self.apply_flat(path)
+
+    @objc.python_method
+    def apply_flat(self,path):
+        scan=self.c
+        def work():
+            flat=flatfield.build(bw.read(path))
+            return flat,flatfield.apply(scan,flat)
+        def done(result):
+            self.flat,known=result
+            self.loaded(scan,getattr(scan,"rotated",False))
+            self.status.setStringValue_(self.flat_note(self.flat,known)+" Select FB+F again.")
+        self.run(work,done)
 
     @objc.python_method
     def loaded(self,c,rotated=False):
@@ -411,6 +465,9 @@ class Window(NSObject):
             if path is not None:
                 ref=bw.read(path)
                 known=bw.match(scan,ref)
+                if getattr(scan,"flat",None) is not None:
+                    # Blank film may serve as both flat field and FB+F.
+                    flatfield.apply(ref,scan.flat,same=True)
                 h,w=scan.linear.shape
                 area=(w//4,h//4,3*w//4,3*h//4)
             else:
@@ -459,7 +516,8 @@ class Window(NSObject):
             return
         self.d=processed
         r,g,b=bw.weights(f)*100
-        self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nFull resolution · Local RAW weights")
+        self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nFull resolution · "
+                                  +("Flat field corrected" if getattr(self.c,"flat",None) is not None else "Local RAW weights"))
         self.estimate_white()
 
     def perspectiveChanged_(self,s):
