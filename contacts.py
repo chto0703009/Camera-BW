@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import tifffile
 from camerabw.exposure import is_raw
+from camerabw import heif
 import bw
 
 PAGE=36
@@ -39,7 +40,7 @@ def raw_files(folder):
     def key(p):
         return [int(s) if s.isdigit() else s for s in re.split(r'(\d+)',p.name.casefold())]
     return sorted((p for p in Path(folder).iterdir() if not p.name.startswith('.')
-                   and is_raw(p) and p.is_file()),key=key)
+                   and (is_raw(p) or heif.supported(p)) and p.is_file()),key=key)
 
 
 def stamp(path):
@@ -71,10 +72,10 @@ def proof(path):
         version=stamp(path)
         pixels=preview(bw.read(path))
         if version!=stamp(path):
-            raise ValueError('RAW changed during loading')
+            raise ValueError('File changed during loading')
         return Proof(path,pixels,stamp=version)
     except Exception as exc:
-        return Proof(path,None,str(exc) or 'Unable to read RAW')
+        return Proof(path,None,str(exc) or 'Unable to read image')
 
 
 def font(size,bold=False):
@@ -195,11 +196,11 @@ def reopen(path,folder):
             raise ValueError('Inconsistent contact sheet orientation.')
         data=read_page()
         for i,(name,version,shape) in enumerate(info['items']):
-            if Path(name).name!=name or not is_raw(name):
-                raise ValueError('Invalid RAW filename in contact sheet.')
+            if Path(name).name!=name or not (is_raw(name) or heif.supported(name)):
+                raise ValueError('Invalid source filename in contact sheet.')
             source=sources.get(name)
             if source is None or list(stamp(source))!=version or not shape:
-                items.append(Proof(Path(folder)/name,None,'Missing or changed RAW. Rebuild the sheet.',rotated=rotated))
+                items.append(Proof(Path(folder)/name,None,'Missing or changed file. Rebuild the sheet.',rotated=rotated))
                 continue
             ph,pw=shape
             if not (0<ph<=TH and 0<pw<=TW):
@@ -212,5 +213,5 @@ def reopen(path,folder):
                 raise ValueError('Incomplete contact sheet.')
             items.append(Proof(source,pixels,stamp=tuple(version),rotated=rotated))
     if not any(item.pixels is not None for item in items):
-        raise ValueError('No matching originals. Choose the correct RAW folder or rebuild the sheet.')
+        raise ValueError('No matching originals. Choose the correct source folder or rebuild the sheet.')
     return items

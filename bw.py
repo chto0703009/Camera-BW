@@ -4,6 +4,7 @@ from pathlib import Path
 import math
 import numpy as np
 import tifffile
+from camerabw import heif
 from PIL import Image
 from camerabw.exposure import (decode, POSITIONS, CHANNELS, FAIL_FRACTION,
                                  MIN_SIGNAL, PASS_MARGIN, format_shutter)
@@ -12,6 +13,8 @@ GRAY = Path('/System/Library/ColorSync/Profiles/Generic Gray Gamma 2.2 Profile.i
 
 
 def read(path, rotated=False):
+    if heif.supported(path):
+        return heif.read(path,rotated)
     c = decode(path, preserve_negative=True)
     # Convert the probe's black-corrected linear fractions back to signed sensor DN.
     for i, (r, k) in enumerate(POSITIONS):
@@ -110,6 +113,17 @@ def scan_advice(seconds, margins, clipped, weak=False, uneven=False):
 
 
 def check_base(c,rect):
+    if getattr(c,"heif",False):
+        x,y,a,b=rect
+        patch=c.linear[2*y:2*b,2*x:2*a]
+        if min(patch.shape)<16:
+            raise ValueError("Select a larger film edge sample.")
+        lo,med,hi=np.percentile(patch,[5,50,95])
+        if med<64 or hi-lo>.25*med:
+            raise ValueError("Select a clear, even film edge.")
+        clipped=hi>=65534
+        message="HEIF · Bright sample may be clipped." if clipped else "HEIF · Film base measured."
+        return np.full(4,med),("caution" if clipped else "ok"),message,"Rendered luminance · RAW exposure advice unavailable."
     values,margins,clipped=[],[],[]
     weak=uneven=False
     for p,limit in zip(planes(c,rect),c.code_range):
@@ -145,6 +159,8 @@ def transmission(c, f, rgb=None):
     f=np.asarray(f,dtype=np.float32)
     if f.shape!=(4,) or not np.all(np.isfinite(f) & (f>0)):
         raise ValueError("Check all four FB+F channel levels.")
+    if getattr(c,"heif",False):
+        return c.linear/f[0]
     weights4=f/f.sum()
     if rgb is not None:
         w=np.asarray(rgb,dtype=float)
@@ -413,7 +429,7 @@ def _base_edge(view):
     return float(slope),float(offset)
 
 
-def _base_candidates(signal):
+def _base_candidates(signal, phone=False):
     """Return an estimated frame and ranked clear border rectangles."""
     h,w=signal.shape
     if min(h,w)<96:
@@ -427,7 +443,10 @@ def _base_candidates(signal):
         return None,[]
     norm=signal/anchor
     sides=(norm,norm[:,::-1],norm.T,norm.T[:,::-1])
-    lines=[_base_edge(v) for v in sides]
+    if phone and min(h,w)>=160:
+        lines=[heif.edge_line(density(v)) for v in sides]
+    else:
+        lines=[_base_edge(v) for v in sides]
     if sum(line is not None for line in lines)<3:
         return None,[]
     # Missing edges are omitted. Only an observed edge may supply a sample.
@@ -497,7 +516,7 @@ def suggest_base(c):
     raw=planes(c)
     step=max(1,max(raw[0].shape)//1000)
     signal=sum(p[::step,::step] for p in raw)
-    lines,candidates=_base_candidates(signal)
+    lines,candidates=_base_candidates(signal,getattr(c,"heif",False))
     if not candidates:
         return None,None
     best=None

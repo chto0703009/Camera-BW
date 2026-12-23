@@ -19,6 +19,7 @@ build_dmg.sh
 bw.py
 camerabw/__init__.py
 camerabw/exposure.py
+camerabw/heif.py
 contact_window.py
 contacts.py
 docs/Camera-BW-User-Guide.pdf
@@ -32,6 +33,7 @@ requirements.txt
 setup.sh
 test_bw.py
 test_contacts.py
+test_heif.py
 test_histogram.py
 third_party/libraw/LibRaw-0.22.1.tar.gz
 third_party/libraw/LibRaw-0.22.3.tar.gz

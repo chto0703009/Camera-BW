@@ -1,5 +1,10 @@
 # Camera-BW release notes
 
+## 0.12.0
+
+- Open HEIC and HEIF negatives directly or from contact sheets. Sample the film base in the image.
+- Auto perspective estimates a rectangular frame from four clear film edges. Turn it off to restore the original geometry. RAW processing is unchanged.
+
 ## 0.11.1
 
 - Double-click a contact sheet preview to open its original RAW for conversion. A single click still selects the preview.

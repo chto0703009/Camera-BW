@@ -1,4 +1,4 @@
-# Camera-BW 0.11.1
+# Camera-BW 0.12.0
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -6,7 +6,7 @@ Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit an
 
 Open the disk image and drag Camera-BW into Applications. When running from source, follow the Python setup guide. The packaged app includes its runtime.
 
-Supported filename extensions include CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. The actual file must decode to an RGGB Bayer mosaic. A matching extension alone does not guarantee camera support.
+Open HEIC and HEIF negatives or use RAW files such as CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. RAW scans require an RGGB Bayer mosaic. HEIF uses rendered sRGB luminance. Phone processing limits density accuracy and prevents RAW exposure advice.
 
 ## Photographing the negative
 
@@ -22,9 +22,9 @@ Drag an edge or corner to resize the main window or contact sheet. Click the gre
 
 ## Quick start
 
-1. Click **Open RAW…** and select a scan of your negative.
+1. Click **Open scan…** and select a scan of your negative.
 2. Choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
-3. Alternatively, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height.
+3. For RAW only, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height.
 4. Click **Crop**. Inspect the yellow frame and choose **Use crop**, or drag your own rectangle. Click **Crop** again to cancel. Use **Turn 90°** to rotate the result clockwise.
 5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000), the midtone exponent to 1.00 and white to the original estimate for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
 6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save with a new filename. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
@@ -39,7 +39,7 @@ The initial thresholds for automatic selection are 3.5% pixel CV, 1.3% tile CV a
 
 ## Straightening and cropping
 
-**Straighten** is on by default. After you select FB+F, **Crop** estimates tilt from the inner film edges. At least three reliable edges must agree. For angles from 0.05° to 3°, the app rotates the original floating-point density data using bicubic interpolation before calculating the proposed crop. This corrects the film angle independently of the orientation of the subject.
+For **HEIC and HEIF**, include all four film edges and sample FB+F in the image. **Auto perspective** is on by default. After FB+F it estimates the frame proportions from opposite edges and rectifies a tilted view before cropping. If the edges or skew are uncertain, the image stays unchanged. Clear the checkbox to see the original geometry. Changing the setting resets the crop, fine rotation and white point. It cannot correct lens distortion or curled film. **Straighten** is a separate option for small rotations. After you select FB+F, **Crop** estimates tilt from the inner film edges. At least three reliable edges must agree. For angles from 0.05° to 3°, the app rotates the original floating-point density data using bicubic interpolation before calculating the proposed crop. This corrects the film angle independently of the orientation of the subject.
 
 The app looks for the transition from clear film to the denser image on all four sides. It adds a small inner margin and fits a 3:2 frame inside the result when the measured aspect ratio is within 3% of that format. Review the frame before accepting it.
 
@@ -118,14 +118,14 @@ Trial settings assume a linear response and an unchanged light source, aperture 
 
 ## Contact sheets
 
-Click **Contact sheet…** and then **Choose RAW folder…**. The browser lists supported RAW files directly in the folder in natural filename order. It skips hidden files and subfolders. Each frame appears in its original sensor orientation, including borders. You can select a frame as soon as its preview appears. **Stop** ends processing after the current file. A stopped sheet contains only the files processed so far.
+Click **Contact sheet…** and then **Choose folder…**. The browser lists supported RAW and HEIF files directly in the folder in natural filename order. It skips hidden files and subfolders. Each frame appears in its original sensor orientation, including borders. You can select a frame as soon as its preview appears. **Stop** ends processing after the current file. A stopped sheet contains only the files processed so far.
 
-**Rotate 180°** turns every preview on every page, including frames still loading. Click again to undo. Filenames stay upright and in the same order. Saving preserves the displayed orientation. Opening a RAW from the sheet carries the rotation through FB+F selection, cropping and export. The RAW file stays unchanged. For older sheets without orientation metadata, the default _Contact_Sheet_180.tif suffix indicates rotation.
+**Rotate 180°** turns every preview on every page, including frames still loading. Click again to undo. Filenames stay upright and in the same order. Saving preserves the displayed orientation. Opening a scan from the sheet carries the rotation through FB+F selection, cropping and export. The original file stays unchanged. For older sheets without orientation metadata, the default _Contact_Sheet_180.tif suffix indicates rotation.
 
-Use **Previous** and **Next** to browse 12 previews per screen. Double-click a thumbnail to open its RAW. You can also click once to select it, then press Return or click **Open for conversion**. The main window reads the original RAW with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
+Use **Previous** and **Next** to browse 12 previews per screen. Double-click a thumbnail to open its source file. You can also click once to select it, then press Return or click **Open for conversion**. The main window reads the original scan with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
 
 In the save dialog, **Background** defaults to **Black**. Choose **White (save ink)** for printing. The background and labels change on every page. The photographs keep their original tones.
 
-**Save JPEG…** writes up to 36 previews per file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 36 previews per page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original RAW folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
+**Save JPEG…** writes up to 36 previews per file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 36 previews per page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
 
-Each positive is a proof for identification. The app sums the four black-corrected Bayer samples, reduces the full frame to fit 540 × 360 pixels and estimates density endpoints from each image independently. The outer 6% is excluded only from the endpoint estimate. No crop, automatic rotation, straightening or measured FB+F is applied. Use the original RAW for final tonal and exposure decisions.
+Each positive is a proof for identification. The app uses Bayer samples or HEIF luminance, reduces the full frame to fit 540 × 360 pixels and estimates density endpoints from each image independently. The outer 6% is excluded only from the endpoint estimate. No crop, automatic rotation, straightening or measured FB+F is applied. Perspective correction is applied only in the main window.

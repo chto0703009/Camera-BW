@@ -13,6 +13,7 @@ import bw
 from app_info import NAME, VERSION
 from histogram import BWHistogram
 from contact_window import ContactWindow
+from camerabw import heif
 
 
 class Canvas(A.NSView):
@@ -68,7 +69,7 @@ class Canvas(A.NSView):
         x,y,w,h=self.mark
         a,b=self.area.origin
         sx,sy=self.area.size
-        _,_,W,H=self.owner.full
+        _,_,W,H=self.owner.selection_frame()
         rect=tuple(round(v) for v in ((x-a)*W/sx,(y-b)*H/sy,(x+w-a)*W/sx,(y+h-b)*H/sy))
         self.owner.selected(rect)
 
@@ -150,7 +151,7 @@ class Window(NSObject):
         self.canvas=add(Canvas.alloc().initWithFrame_(box(0,0,720,393)),18,209,720,393)
         self.canvas.owner=self
         self.canvas.area=self.canvas.picture=self.canvas.start=None
-        self.hint=text("Open a RAW scan of your negative",210,358,450,42,18,True)
+        self.hint=text("Open a RAW or HEIF negative",210,358,450,42,18,True)
         self.hint.setTextColor_(A.NSColor.whiteColor())
         self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,720,44)
         self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,89,720,108)
@@ -176,10 +177,15 @@ class Window(NSObject):
         self.controls.extend((self.method,self.filmGamma,self.gammaReset))
         self.hist.setHidden_(True)
         text("1   Negative and film base",760,654,260,26,16,True)
-        self.open=btn("Open RAW…","open",752,612,116)
+        self.open=btn("Open scan…","open",752,612,116)
         self.contacts=btn("Contact sheet…","contacts",868,612,144)
         self.browser=None
         self.ref=btn("Open separate FB+F RAW…","ref",752,577,260)
+        self.perspective=A.NSButton.checkboxWithTitle_target_action_("Auto perspective",self,"perspectiveChanged:")
+        self.perspective.setState_(1)
+        self.perspective.setToolTip_("Use four film edges after FB+F. Switching resets the crop and straightening.")
+        add(self.perspective,760,578,245,30)
+        self.controls.append(self.perspective)
         self.pick=btn("Select FB+F in image","pick",752,542,260)
         self.info=text("Use an unmarked film edge or a reference shot with the same lighting and exposure.",760,466,250,72,12)
         text("2   Frame",760,436,95,25,16,True)
@@ -259,9 +265,14 @@ class Window(NSObject):
 
     @objc.python_method
     def update(self):
+        phone=getattr(self.c,"heif",False)
+        self.ref.setHidden_(phone)
+        self.perspective.setHidden_(not phone)
         for v in self.controls:
             ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
                    or (self.d is not None and not self.mode))
+            if v==self.perspective:
+                ready=phone and not self.mode
             if v==self.method:
                 ready=not self.mode
             if v in (self.filmGamma,self.gammaReset):
@@ -302,9 +313,9 @@ class Window(NSObject):
         Thread(target=work,daemon=True).start()
 
     @objc.python_method
-    def choose(self):
+    def choose(self,reference=False):
         p=A.NSOpenPanel.openPanel()
-        p.setAllowedFileTypes_(["cr2","cr3","nef","arw","dng","orf","rw2","raf"])
+        p.setAllowedFileTypes_(["cr2","cr3","nef","arw","dng","orf","rw2","raf","pef"]+([] if reference else list(heif.EXTENSIONS)))
         if p.runModal()==A.NSModalResponseOK:
             return Path(p.URL().path())
 
@@ -330,9 +341,15 @@ class Window(NSObject):
         self.scan.setTextColor_(A.NSColor.labelColor())
         self.scan.setStringValue_("Scan exposure  ·  Select FB+F to check the shutter speed.")
         self.headroom.setStringValue_("Keep the light, ISO and aperture fixed when changing shutter speed.")
-        self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     f/{c.aperture:g}     {bw.shutter_text(c.seconds)}")
+        self.corrected=self.uncorrected=None
+        if getattr(c,"heif",False):
+            self.scan.setStringValue_("HEIF · Select a clear film edge for FB+F.")
+            self.headroom.setStringValue_("Rendered luminance · RAW exposure advice unavailable.")
+            self.title.setStringValue_(f"{c.path.name}     ·     HEIF")
+        else:
+            self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     f/{c.aperture:g}     {bw.shutter_text(c.seconds)}")
         self.title.setToolTip_(str(c.path))
-        self.full=self.rect=(0,0,c.linear.shape[1],c.linear.shape[0])
+        self.source_rect=self.full=self.rect=(0,0,c.linear.shape[1],c.linear.shape[0])
         self.turns=0
         self.thumbnail_key=self.thumbnail=None
         self.original=self.pending=None
@@ -349,10 +366,12 @@ class Window(NSObject):
         self.negative=Image.fromarray(np.sqrt(np.clip(sum(bw.planes(c))/float(sum(c.code_range)),0,1))*255)
         self.preview()
         self.status.setStringValue_("Select FB+F. The negative is rotated 180° as on the contact sheet." if rotated else "Select FB+F. The full negative appears in the original sensor orientation for sampling.")
+        if getattr(c,"heif",False):
+            self.status.setStringValue_("Select FB+F on the original. Auto perspective checks all four edges before cropping.")
         self.update()
 
     def ref_(self,s):
-        path=self.choose()
+        path=self.choose(reference=True)
         if path:
             def work():
                 ref=bw.read(path)
@@ -381,10 +400,41 @@ class Window(NSObject):
         self.f=f
         self.thumbnail_key=None
         self.original=bw.density(bw.transmission(self.c,f))
+        if getattr(self.c,"heif",False):
+            self.scan.setToolTip_(message)
+            self.uncorrected=self.original
+            self.corrected=heif.rectify(self.original) if self.perspective.state() else None
+            self.apply_perspective()
+            return
         self.d=bw.straighten(self.original,self.angle)
         r,g,b=bw.weights(f)*100
         self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nFull resolution · Local RAW weights")
         self.estimate_white()
+
+    def perspectiveChanged_(self,s):
+        if self.uncorrected is None:
+            self.status.setStringValue_("Select FB+F to check perspective." if s.state() else "Perspective off. Select FB+F.")
+            return
+        if s.state() and self.corrected is None:
+            self.corrected=heif.rectify(self.uncorrected)
+        self.apply_perspective()
+
+    @objc.python_method
+    def apply_perspective(self):
+        enabled=self.perspective.state()
+        active=enabled and self.corrected is not None
+        self.d=self.original=self.corrected if active else self.uncorrected
+        self.full=self.rect=(0,0,self.d.shape[1],self.d.shape[0])
+        self.angle=0.0
+        self.thumbnail_key=None
+        state="Perspective corrected" if active else ("No reliable skew detected" if enabled else "Perspective off")
+        self.info.setStringValue_(f"FB+F  ·  Film edge\nHEIF  ·  sRGB luminance\n{state}")
+        self.estimate_white()
+        self.status.setStringValue_(state+". Check the frame before cropping. FB+F uses the original image.")
+
+    @objc.python_method
+    def selection_frame(self):
+        return self.source_rect if self.mode=="FB+F" else self.full
 
     def pick_(self,s):
         self.select("FB+F")
@@ -422,7 +472,7 @@ class Window(NSObject):
         self.status.setStringValue_(f"Drag a rectangle to select {mode}. Click the same button again to cancel." if self.mode else "Selection canceled.")
         if self.suggestion:
             x,y,a,b=self.suggestion
-            _,_,w,h=self.full
+            _,_,w,h=self.selection_frame()
             canvas=self.canvas
             u,v=canvas.area.origin
             sx,sy=canvas.area.size
@@ -436,6 +486,8 @@ class Window(NSObject):
                 self.spread.setStringValue_(
                     f"Pixel CV (%)    R {cv[0]:.2f}    G1 {cv[1]:.2f}\n"
                     f"G2 {cv[2]:.2f}    B {cv[3]:.2f}    Tile CV ≤ {100*stats[:,1].max():.2f}%")
+                if getattr(self.c,"heif",False):
+                    self.spread.setStringValue_(f"Luminance CV ≤ {cv.max():.2f}%  ·  Tile CV ≤ {100*stats[:,1].max():.2f}%")
                 self.spread.setToolTip_("CV is standard deviation divided by mean. Tile CV measures variation across local averages.")
                 self.status.setStringValue_("Teal lines mark the image edges. Check the yellow FB+F sample, then choose Use FB+F or draw a different rectangle.")
                 self.update()
@@ -443,7 +495,7 @@ class Window(NSObject):
             self.accept.setTitle_(f"Use crop  ·  {a-x} × {b-y}")
             self.status.setStringValue_(rotation+"The yellow frame includes a safety margin. Choose Use crop, drag a new frame or click Crop to cancel.")
         elif self.mode=="FB+F":
-            self.status.setStringValue_("No reliable uniform border sample. Draw a clear FB+F rectangle or open a separate reference.")
+            self.status.setStringValue_("No reliable uniform border sample. Draw a rectangle on a clear film edge.")
         elif self.mode=="the crop":
             self.status.setStringValue_(rotation+"Draw a crop. Automatic cropping requires FB+F and at least three distinct film edges.")
         self.update()
@@ -549,6 +601,8 @@ class Window(NSObject):
             self.hist.source=None
         if self.mode:
             im=self.negative
+            if self.mode=="the crop" and self.original is not None and self.original is self.corrected:
+                im=Image.fromarray(255*np.clip(10**(-.5*self.original),0,1))
             if self.mode=="the crop" and self.pending_angle:
                 im=im.rotate(self.pending_angle,resample=Image.Resampling.BICUBIC)
         elif self.d is None:
@@ -703,7 +757,15 @@ if __name__=="__main__":
             owner.accept_(None)
         else:
             owner.selected(tuple(map(int,sys.argv[4].split(","))))
-        assert owner.d.shape==owner.c.linear.shape
+        if getattr(owner.c,"heif",False):
+            assert owner.ref.isHidden() and not owner.perspective.isHidden()
+            corrected=owner.d
+            owner.perspective.performClick_(None)
+            assert owner.d is owner.uncorrected and owner.d.shape==owner.c.linear.shape
+            owner.perspective.performClick_(None)
+            assert owner.d is corrected
+        else:
+            assert owner.d.shape==owner.c.linear.shape
         owner.crop_(None)
         if sys.argv[5]=="auto":
             assert owner.accept.isEnabled() and not owner.accept.isHidden()

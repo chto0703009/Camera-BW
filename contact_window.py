@@ -46,11 +46,11 @@ class ContactWindow(NSObject):
             v.setFont_((A.NSFont.boldSystemFontOfSize_ if bold else A.NSFont.systemFontOfSize_)(size))
             v.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
             return add(v,x,y,w,24)
-        self.folderButton=button("Choose RAW folder…","folder",12,637,190)
+        self.folderButton=button("Choose folder…","folder",12,637,190)
         self.restore=button("Open sheet…","restore",204,637,130)
         self.heading=label("Full-frame positive previews",345,639,242,15,True)
         self.rotateButton=button("Rotate 180°","rotateAll",589,637,126)
-        self.rotateButton.setToolTip_("Turn all previews and carry this orientation into conversion. Click again to undo. Original RAW files stay unchanged.")
+        self.rotateButton.setToolTip_("Turn all previews and carry this orientation into conversion. Click again to undo. Original files stay unchanged.")
         self.stopButton=button("Stop","cancel",715,637,75)
         self.saveButton=button("Save JPEG…","save",790,637,118)
         self.tiffButton=button("Save TIFF…","save",908,637,114)
@@ -68,12 +68,12 @@ class ContactWindow(NSObject):
             name=label("",x,y-26,244,12)
             name.setAlignment_(A.NSTextAlignmentCenter)
             self.tiles.append((tile,name))
-        self.msg=label("Choose a folder of RAW negatives, or open a saved sheet and locate its RAW folder.",21,57,988,13)
+        self.msg=label("Choose a folder of RAW or HEIF negatives, or open a saved sheet and locate its source folder.",21,57,988,13)
         self.prev=button("Previous","previous",12,14,104)
         self.count=label("",123,16,120,13)
         self.count.setAlignment_(A.NSTextAlignmentCenter)
         self.next=button("Next","next",250,14,90)
-        self.choice=label("Double-click a preview to open its original RAW.",357,16,448,13,True)
+        self.choice=label("Double-click a preview to open its original file.",357,16,448,13,True)
         self.convert=button("Open for conversion","convert",809,14,213)
         self.convert.setKeyEquivalent_("\r")
         for v in self.win.contentView().subviews():
@@ -146,7 +146,7 @@ class ContactWindow(NSObject):
             label.setTextColor_(A.NSColor.controlAccentColor() if n==self.selected else A.NSColor.labelColor())
             tile.setState_(int(n==self.selected))
         self.choice.setStringValue_(self.items[self.selected].path.name if self.selected is not None
-                                    else "Double-click a preview to open its original RAW.")
+                                    else "Double-click a preview to open its original file.")
         self.controls()
 
     def rotateAll_(self,s):
@@ -183,7 +183,7 @@ class ContactWindow(NSObject):
         item=self.items[self.selected]
         try:
             if contacts.stamp(item.path)!=item.stamp:
-                raise ValueError("This RAW has changed. Rebuild the contact sheet.")
+                raise ValueError("This file has changed. Rebuild the contact sheet.")
         except (OSError,ValueError) as error:
             self.message(str(error))
             return
@@ -201,7 +201,7 @@ class ContactWindow(NSObject):
             return Path(panel.URL().path())
 
     def folder_(self,s):
-        folder=self.chooseFolder("Choose RAW folder")
+        folder=self.chooseFolder("Choose folder")
         if folder:
             self.start(folder)
 
@@ -213,7 +213,7 @@ class ContactWindow(NSObject):
             self.message(str(e))
             return
         if not paths:
-            self.message("No supported RAW files in this folder.")
+            self.message("No supported image files in this folder.")
             return
         self.stop.clear()
         self.rotated=False
@@ -221,7 +221,7 @@ class ContactWindow(NSObject):
         self.selected=None
         self.page=0
         self.loading=True
-        self.heading.setStringValue_(f"{folder.name}   ·   {len(paths)} RAW files")
+        self.heading.setStringValue_(f"{folder.name}   ·   {len(paths)} image files")
         self.message("Building full-frame previews…")
         self.refresh()
         def work():
@@ -247,7 +247,7 @@ class ContactWindow(NSObject):
         self.page=min(self.page,max(0,(len(self.items)-1)//12))
         errors=sum(it.pixels is None for it in self.items)
         prefix="Stopped. " if self.stop.is_set() else ""
-        self.message(f"{prefix}{len(self.items)} processed, {errors} unavailable. Estimated positives only. Double-click a preview to open its RAW.")
+        self.message(f"{prefix}{len(self.items)} processed, {errors} unavailable. Estimated positives only. Double-click a preview to open its original.")
         self.refresh()
 
     def cancel_(self,s):
@@ -261,7 +261,7 @@ class ContactWindow(NSObject):
         if panel.runModal()!=A.NSModalResponseOK:
             return
         path=Path(panel.URL().path())
-        folder=self.chooseFolder("Locate original RAW folder")
+        folder=self.chooseFolder("Locate original source folder")
         if folder:
             self.task(lambda:contacts.reopen(path,folder),self.restored,"Reading saved previews…")
 
