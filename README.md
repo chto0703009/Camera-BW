@@ -1,4 +1,4 @@
-# Camera-BW 0.10.3
+# Camera-BW 0.11.0
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -57,13 +57,19 @@ The histogram shows the current crop before tonal adjustments. Counts use a squa
 
 The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 ΔD below white. Lowering white can therefore lower black. The unadjusted white point uses the 99.9th percentile of 4 × 4 block medians, ignoring the outer 5% on each side.
 
+## Inversion method
+
+Use the menu below the histogram to compare **Density** (the default) with **Linear inversion**. Both use the same FB+F, crop, black point and white point. The gray handle moves to show the input density that produces 50% gray.
+
+**Film gamma** controls the assumed slope of the film curve in linear inversion. Adjust it from 0.20 to 1.60. **Reset gamma** returns to 0.60, a starting estimate for the film. **Reset tones** preserves film gamma. The method and gamma stay selected as you open other scans until you quit.
+
 ## RAW processing
 
 Camera-BW converts each visible RAW photosite into one grayscale pixel. It divides the black-corrected reading by the FB+F median for its own channel (R, G1, G2 or B). This assumes the developed image is neutral. Tint, uneven illumination or a poor FB+F sample may cause a fine grid pattern.
 
 In smooth areas a symmetric 3 × 3 neighborhood combines the four Bayer phases in proportion to their FB+F signals. As a site differs from this local estimate by 0.5% to 2%, the app progressively restores its individual reading. Stronger differences retain the site reading. More grain and noise may be visible than with the previous four-site average.
 
-Net density is D = −log10(max(T, 0.000001)), where T is transmission. For black point B and white point W, the grayscale code before compression is round(maximum × clip((D − B) / (W − B), 0, 1)^exponent). The maximum is 255 for 8-bit output and 65535 for 16-bit output.
+Net density is D = −log10(max(T, 0.000001)), where T is transmission. Clip D to the black and white points B and W. Density mode uses (D − B) / (W − B). Linear inversion estimates relative exposure as (10^((D − B)/γ) − 1) / (10^((W − B)/γ) − 1) and applies Gray Gamma 2.2 encoding. Both modes then apply the midtone exponent. The linear model assumes a constant film slope and does not model the toe or shoulder.
 
 ## Example 898
 

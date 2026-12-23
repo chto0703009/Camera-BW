@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive input levels in net film density."""
 import math
+import bw
 import numpy as np
 import AppKit as A
 import objc
 from Foundation import NSMakeRect as box
 
 
-def levels(black,power,white):
+def levels(black,power,white,film_gamma=None):
     # Input density that renders as 50% gray.
-    return black,black+(white-black)*.5**(1/power),white
+    if film_gamma is None:
+        return black,black+(white-black)*.5**(1/power),white
+    scale=math.log(10)/film_gamma
+    mid=math.log1p(math.expm1(scale*(white-black))*.5**(bw.OUTPUT_GAMMA/power))/scale
+    return black,black+mid,white
 
 
-def exponent(value,black,white):
-    fraction=min(.5**(1/2.5),max(.5**(1/.4),(value-black)/(white-black)))
+def exponent(value,black,white,film_gamma=None):
+    fraction=float(bw.render(value,white,1,black,film_gamma))
+    fraction=min(.5**(1/2.5),max(.5**(1/.4),fraction))
     return math.log(.5)/math.log(fraction)
 
 
@@ -26,8 +32,8 @@ class BWHistogram(A.NSView):
         self.setAccessibilityLabel_("Net density histogram")
 
     @objc.python_method
-    def refresh(self,data,rect,black,power,white):
-        self.points=levels(black,power,white)
+    def refresh(self,data,rect,black,power,white,film_gamma=None):
+        self.points=levels(black,power,white,film_gamma)
         if self.source is not data or self.rect!=rect or (self.drag is None and white>=self.high):
             self.source,self.rect=data,rect
             self.low=-.3
@@ -112,7 +118,7 @@ class BWHistogram(A.NSView):
         v=self.low+(self.high-self.low)*min(1,max(0,(x-10)/(self.bounds().size.width-20)))
         control=(w.black,w.power,w.end)[self.drag]
         if self.drag==1:
-            v=exponent(v,w.black.doubleValue(),w.end.doubleValue())
+            v=exponent(v,w.black.doubleValue(),w.end.doubleValue(),w.film_gamma())
         elif self.drag==2:
             v=max(w.black.doubleValue()+.001,v)
         control.setDoubleValue_(min(control.maxValue(),max(control.minValue(),v)))

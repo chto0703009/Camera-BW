@@ -1,5 +1,10 @@
 # Camera-BW release notes
 
+## 0.11.0
+
+- Choose Density or Linear inversion below the histogram. Film gamma defaults to 0.60 and can be reset independently of tone controls.
+- Preview, histogram handles and all three export formats use the selected curve. Linear exports include the gamma in their suggested filenames.
+
 ## 0.10.3
 
 - Choose a black or white background when saving JPEG or TIFF contact sheets. Black is the default. White uses dark labels for printing.

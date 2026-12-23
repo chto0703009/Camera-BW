@@ -147,14 +147,33 @@ class Window(NSObject):
         self.title.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
         self.scan=text("Scan exposure  ·  Select FB+F to check the shutter speed.",18,628,720,24,13,True)
         self.headroom=text("Keep the light, ISO and aperture fixed when changing shutter speed.",18,607,720,21,12)
-        self.canvas=add(Canvas.alloc().initWithFrame_(box(0,0,720,428)),18,174,720,428)
+        self.canvas=add(Canvas.alloc().initWithFrame_(box(0,0,720,393)),18,209,720,393)
         self.canvas.owner=self
         self.canvas.area=self.canvas.picture=self.canvas.start=None
         self.hint=text("Open a RAW scan of your negative",210,358,450,42,18,True)
         self.hint.setTextColor_(A.NSColor.whiteColor())
         self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,720,44)
-        self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,54,720,108)
+        self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,89,720,108)
         self.hist.configure(self)
+        row=add(A.NSView.alloc().initWithFrame_(box(0,0,720,34)),18,50,720,34)
+        def field(view,x,width,mask=0):
+            view.setFrame_(box(x,2,width,30))
+            view.setAutoresizingMask_(mask)
+            row.addSubview_(view)
+            return view
+        self.method=field(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,180,30),False),0,180)
+        self.method.addItemsWithTitles_(["Density","Linear inversion"])
+        self.method.setAccessibilityLabel_("Inversion method")
+        self.method.setTarget_(self)
+        self.method.setAction_("adjust:")
+        self.gammaLabel=field(A.NSTextField.labelWithString_("Film gamma   0.60"),192,122)
+        self.gammaLabel.setFrame_(box(192,8,122,19))
+        self.filmGamma=field(A.NSSlider.sliderWithValue_minValue_maxValue_target_action_(
+            bw.DEFAULT_FILM_GAMMA,bw.MIN_FILM_GAMMA,bw.MAX_FILM_GAMMA,self,"adjust:"),318,283,A.NSViewWidthSizable)
+        self.filmGamma.setAccessibilityLabel_("Film gamma")
+        self.filmGamma.setToolTip_("Slope of the film density curve. Higher values brighten most midtones.")
+        self.gammaReset=field(A.NSButton.buttonWithTitle_target_action_("Reset gamma",self,"resetGamma:"),605,115,A.NSViewMinXMargin)
+        self.controls.extend((self.method,self.filmGamma,self.gammaReset))
         self.hist.setHidden_(True)
         text("1   Negative and film base",760,654,260,26,16,True)
         self.open=btn("Open RAW…","open",752,612,116)
@@ -243,6 +262,10 @@ class Window(NSObject):
         for v in self.controls:
             ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
                    or (self.d is not None and not self.mode))
+            if v==self.method:
+                ready=not self.mode
+            if v in (self.filmGamma,self.gammaReset):
+                ready=not self.mode and self.film_gamma() is not None
             if v==self.level:
                 ready=self.d is not None
             if v==self.useBase:
@@ -499,7 +522,20 @@ class Window(NSObject):
         self.preview()
         self.status.setStringValue_("Black point reset to FB+F. White point and midtones are unchanged.")
 
+    @objc.python_method
+    def film_gamma(self):
+        return round(self.filmGamma.doubleValue(),2) if self.method.indexOfSelectedItem()==1 else None
+
+    def resetGamma_(self,s):
+        self.filmGamma.setDoubleValue_(bw.DEFAULT_FILM_GAMMA)
+        self.adjust_(self.filmGamma)
+
     def adjust_(self,s):
+        if s in (self.method,self.filmGamma):
+            self.gammaLabel.setStringValue_(f"Film gamma   {self.filmGamma.doubleValue():.2f}")
+            self.update()
+            if self.c is None:
+                return
         self.preview()
         if s==self.black:
             self.status.setStringValue_("Check the Black percentage for clipped shadows. Reset black returns to FB+F.")
@@ -524,7 +560,7 @@ class Window(NSObject):
             black=min(self.black.doubleValue(),limit)
             self.black.setMaxValue_(limit)
             self.black.setDoubleValue_(black)
-            self.hist.refresh(self.d,self.rect,black,p,e)
+            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma())
             self.blackLabel.setStringValue_(f"Black point    ΔD {black:.3f}")
             self.endlabel.setStringValue_(f"White point    ΔD {e:.3f}")
             self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
@@ -546,7 +582,7 @@ class Window(NSObject):
                 self.pct_white=100*np.count_nonzero(d>=e)/d.size
                 self.last_white=e
             self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {self.pct_black:.2f} %   White {self.pct_white:.2f} %")
-            pixels=bw.render(self.thumbnail,e,p,black)
+            pixels=bw.render(self.thumbnail,e,p,black,self.film_gamma())
             self.canvas.show(Image.fromarray(np.rint(pixels*255).astype('uint8')))
             return
         if not self.mode and self.turns:
@@ -560,13 +596,15 @@ class Window(NSObject):
         fmt=str(self.outputFormat.titleOfSelectedItem())
         extensions=bw.FORMATS[fmt]
         p.setAllowedFileTypes_(list(extensions))
-        p.setNameFieldStringValue_(self.c.path.stem+"_BW."+extensions[0])
+        gamma=self.film_gamma()
+        suffix="_BW" if gamma is None else f"_BW_linear_{gamma:.2f}"
+        p.setNameFieldStringValue_(self.c.path.stem+suffix+"."+extensions[0])
         if p.runModal()==A.NSModalResponseOK:
             path=Path(p.URL().path())
             if path.exists():
                 self.status.setStringValue_("This file already exists. Choose a new name.")
                 return
-            args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt)
+            args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt,gamma)
             self.run(lambda:bw.export(*args),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
 
     def showAbout_(self,sender):
@@ -692,6 +730,16 @@ if __name__=="__main__":
             owner.black.setDoubleValue_(float(sys.argv[sys.argv.index("--black")+1]))
             owner.adjust_(owner.black)
             print(owner.blackLabel.stringValue(),owner.stats.stringValue())
+        assert owner.film_gamma() is None and not owner.filmGamma.isEnabled()
+        if "--linear" in sys.argv:
+            owner.method.selectItemAtIndex_(1)
+            owner.adjust_(owner.method)
+            assert owner.film_gamma()==.60 and owner.filmGamma.isEnabled()
+            owner.filmGamma.setDoubleValue_(.85)
+            owner.adjust_(owner.filmGamma)
+            assert owner.film_gamma()==.85
+            owner.gammaReset.performClick_(None)
+            assert owner.film_gamma()==.60
         assert owner.outputFormat.titleOfSelectedItem()=="TIFF 16-bit"
         for fmt in (bw.FORMATS if "--formats" in sys.argv else ["TIFF 16-bit"]):
             owner.outputFormat.selectItemWithTitle_(fmt)
@@ -700,7 +748,7 @@ if __name__=="__main__":
                 out=out.with_name(out.stem+"_8.tif")
             elif fmt=="JPEG":
                 out=out.with_suffix(".jpg")
-            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()))
+            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()),owner.film_gamma())
     else:
         owner.win.makeKeyAndOrderFront_(None)
         app.activateIgnoringOtherApps_(True)

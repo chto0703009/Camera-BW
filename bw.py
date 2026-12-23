@@ -207,17 +207,31 @@ def estimate(d, rect):
     return endpoint
 
 
-def render(d, endpoint, power=1.0, black=0.0):
+DEFAULT_FILM_GAMMA = .60
+MIN_FILM_GAMMA, MAX_FILM_GAMMA = .20, 1.60
+OUTPUT_GAMMA = 2.2
+
+
+def render(d, endpoint, power=1.0, black=0.0, film_gamma=None):
     """Map net density between the chosen black and white points."""
     if not black < endpoint or not power > 0:
         raise ValueError("Black point must be below white point and exponent must be positive.")
-    return np.clip((d-black)/(endpoint-black),0,1)**power
+    if film_gamma is None:
+        return np.clip((d-black)/(endpoint-black),0,1)**power
+    if not MIN_FILM_GAMMA <= film_gamma <= MAX_FILM_GAMMA:
+        raise ValueError("Film gamma must be between 0.20 and 1.60.")
+    # Convert density to relative exposure, then normalize in exposure space.
+    # expm1 retains precision for closely spaced black and white points.
+    scale=np.log(10)/film_gamma
+    net=np.clip(np.asarray(d,dtype=np.float64),black,endpoint)-black
+    exposure=np.expm1(net*scale)/np.expm1((endpoint-black)*scale)
+    return exposure**(power/OUTPUT_GAMMA)
 
 
 FORMATS = {"TIFF 16-bit": ("tif","tiff"), "TIFF 8-bit": ("tif","tiff"), "JPEG": ("jpg","jpeg")}
 
 
-def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit"):
+def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None):
     path=Path(path)
     if fmt not in FORMATS or path.suffix.lower()[1:] not in FORMATS[fmt]:
         raise ValueError("Choose a filename matching the selected format.")
@@ -225,7 +239,7 @@ def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit"):
     view=np.rot90(region(d,rect),turns)
     pixels=np.empty(view.shape,dtype=dtype)
     for y in range(0,len(view),256):
-        tones=render(view[y:y+256],endpoint,power,black)
+        tones=render(view[y:y+256],endpoint,power,black,film_gamma)
         pixels[y:y+256]=np.rint(tones*np.iinfo(dtype).max)
     profile=GRAY.read_bytes()
     with path.open('xb') as stream:

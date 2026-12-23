@@ -250,3 +250,29 @@ class Inversion(unittest.TestCase):
                     self.assertEqual(im.mode,'L')
                     self.assertEqual(im.info['icc_profile'],bw.GRAY.read_bytes())
                     np.testing.assert_allclose(np.asarray(im),np.rint(np.rot90(d)*255),atol=2 if fmt=='JPEG' else 0)
+
+    def test_linear_inversion(self):
+        d=np.linspace(-.2,1.3,301)
+        relative=np.clip((d-.1)/.9,0,1)
+        np.testing.assert_array_equal(bw.render(d,1,1,.1),relative)
+        for gamma in (.2,.6,1.6):
+            expected=((10**(.9*relative/gamma)-1)/(10**(.9/gamma)-1))**(1/2.2)
+            actual=bw.render(d,1,1,.1,gamma)
+            self.assertTrue(np.all(np.diff(actual)>=0))
+            np.testing.assert_allclose(actual,expected,atol=1e-10)
+        for gamma in (0,-1,float('nan')):
+            with self.assertRaises(ValueError):
+                bw.render(d,1,film_gamma=gamma)
+
+    def test_linear_formats(self):
+        from PIL import Image
+        d=np.tile(np.linspace(.05,1,512),(96,1))
+        expected=np.rot90(bw.render(d,1,.95,.02,.6))
+        with TemporaryDirectory() as folder:
+            for fmt,name in [('TIFF 16-bit','a.tif'),('TIFF 8-bit','b.tif'),('JPEG','c.jpg')]:
+                path=Path(folder)/name
+                bw.export(path,d,(0,0,512,96),1,.95,1,.02,fmt,.6)
+                with Image.open(path) as im:
+                    scale=65535 if fmt=='TIFF 16-bit' else 255
+                    np.testing.assert_allclose(np.asarray(im),np.rint(expected*scale),atol=2 if fmt=='JPEG' else 0)
+                    self.assertEqual(im.info['icc_profile'],bw.GRAY.read_bytes())
