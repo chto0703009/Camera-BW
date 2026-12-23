@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.15.0
+
+- Save every contact sheet as a single portrait A4 PDF with 36 frames per page. Reopen it with the original folder to select a scan. Legacy JPEG and TIFF sheets still open.
+
 ## 0.14.1
 
 - Fit 36 frames on one portrait A4 contact sheet. Printing, JPEG and TIFF use four columns and nine rows. Older 28-frame sheets still open.

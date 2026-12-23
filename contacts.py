@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Full-frame RAW proofs and grayscale JPEG or TIFF contact sheets."""
+"""Full-frame RAW proofs and grayscale PDF contact sheets."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import json
@@ -144,42 +144,80 @@ def page(items,folder,offset,total,white=False):
     return data,json.dumps(dict(schema=SCHEMA,layout=LAYOUT,items=records,rotated=items[0].rotated))
 
 
+def _write_pdf(stream,items,white):
+    from pypdf import PdfWriter
+    from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject,
+                               NameObject as Name, NumberObject as Number, TextStringObject)
+
+    writer=PdfWriter()
+    writer.pdf_header="%PDF-1.5"  # 16-bit image components
+    folder=items[0].path.parent.name
+    writer.add_metadata({"/Title":folder+" – Contact sheet","/Creator":"Camera-BW"})
+    profile=DecodedStreamObject()
+    profile.set_data(bw.GRAY.read_bytes())
+    profile[Name("/N")]=Number(1)
+    color=ArrayObject([Name("/ICCBased"),writer._add_object(profile)])
+    width,height=210*72/25.4,297*72/25.4
+    content=DecodedStreamObject()
+    content.set_data(f"q {width:.6f} 0 0 {height:.6f} 0 0 cm /Sheet Do Q".encode("ascii"))
+    drawing=writer._add_object(content)
+    for offset in range(0,len(items),PAGE):
+        data,desc=page(items[offset:offset+PAGE],folder,offset,len(items),white)
+        image=DecodedStreamObject()
+        image.set_data(data.astype(">u2",copy=False).tobytes())
+        image=image.flate_encode()
+        image.update({Name("/Type"):Name("/XObject"),Name("/Subtype"):Name("/Image"),
+                      Name("/Width"):Number(A4[0]),Name("/Height"):Number(A4[1]),
+                      Name("/ColorSpace"):color,Name("/BitsPerComponent"):Number(16)})
+        sheet=writer.add_blank_page(width,height)
+        objects=DictionaryObject({Name("/Sheet"):writer._add_object(image)})
+        sheet[Name("/Resources")]=DictionaryObject({Name("/XObject"):objects})
+        sheet[Name("/Contents")]=drawing
+        # Keep filenames, stamps and orientation alongside the actual image.
+        sheet[Name("/CameraBW")]=TextStringObject(desc)
+    writer.write(stream)
+
+
 def save(path,items,*,white=False):
     if not items or any(item is None for item in items):
         raise ValueError('Wait for all previews before saving.')
     path=Path(path)
-    if path.suffix.lower() in ('.jpg','.jpeg'):
-        created=[]
-        try:
-            for n,offset in enumerate(range(0,len(items),PAGE),1):
-                dest=path if n==1 else path.with_name(f"{path.stem}_{n:02}{path.suffix}")
-                data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items),white)
-                with dest.open('xb') as stream:
-                    created.append(dest)
-                    Image.fromarray((data>>8).astype('uint8')).save(
-                        stream,format='JPEG',quality=95,dpi=(DPI,DPI),
-                        icc_profile=bw.GRAY.read_bytes(),comment=desc.encode('ascii'))
-        except Exception:
-            for dest in created:
-                dest.unlink(missing_ok=True)
-            raise
-        return
-    if path.suffix.lower() not in ('.tif','.tiff'):
-        raise ValueError('Choose a JPEG or TIFF filename.')
-    profile=bw.GRAY.read_bytes()
+    if path.suffix.lower()!='.pdf':
+        raise ValueError('Choose a PDF filename.')
     with path.open('xb') as stream:
         try:
-            with tifffile.TiffWriter(stream,bigtiff=len(items)>5000) as writer:
-                for offset in range(0,len(items),PAGE):
-                    data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items),white)
-                    writer.write(data,photometric='minisblack',metadata=None,description=desc,
-                                 resolution=(DPI,DPI),resolutionunit='INCH',iccprofile=profile)
+            _write_pdf(stream,items,white)
         except Exception:
             path.unlink(missing_ok=True)
             raise
 
 
+def _pdf_pages(path):
+    from pypdf import PdfReader
+    error='Choose a contact sheet created with Save PDF in Camera-BW.'
+    with path.open('rb') as stream:
+        reader=PdfReader(stream)
+        for sheet in reader.pages:
+            desc=sheet.get("/CameraBW")
+            if not isinstance(desc,str):
+                raise ValueError(error)
+            image=sheet["/Resources"]["/XObject"]["/Sheet"]
+            size=image.get("/Width"),image.get("/Height")
+            if size!=A4 or image.get("/BitsPerComponent")!=16 or image.get("/Filter")!="/FlateDecode":
+                raise ValueError(error)
+            def pixels(image=image):
+                raw=image.get_data()
+                if len(raw)!=A4[0]*A4[1]*2:
+                    raise ValueError(error)
+                return np.frombuffer(raw,dtype=">u2").reshape(A4[::-1]).astype(np.uint16)
+            yield desc,A4[::-1],pixels
+
+
 def _pages(path):
+    if Path(path).suffix.lower()=='.pdf':
+        yield from _pdf_pages(Path(path))
+        return
+    # Retain read access to JPEG and TIFF sheets from earlier versions.
     if Path(path).suffix.lower() in ('.jpg','.jpeg'):
         with Image.open(path,formats=['JPEG']) as im:
             if im.mode!='L':

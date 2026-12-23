@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import numpy as np
 import tifffile
+from pypdf import PdfReader
 import contacts as c
 
 
@@ -34,11 +35,14 @@ class ContactTests(unittest.TestCase):
             path=self.folder/f'Bild_{i}.CR2'
             path.touch()
             items.append(c.Proof(path,np.full((180,120),i*1500,dtype='uint16'),stamp=c.stamp(path)))
-        out=self.folder/'sheet.tif'
+        out=self.folder/'sheet.pdf'
         c.save(out,items)
-        with tifffile.TiffFile(out) as tif:
-            self.assertEqual(len(tif.pages),2)
-            self.assertEqual(tif.pages[0].bitspersample,16)
+        reader=PdfReader(out)
+        self.assertEqual(len(reader.pages),2)
+        for page in reader.pages:
+            self.assertAlmostEqual(float(page.mediabox.width)*25.4/72,210,places=3)
+            self.assertAlmostEqual(float(page.mediabox.height)*25.4/72,297,places=3)
+            self.assertEqual(page["/Resources"]["/XObject"]["/Sheet"]["/BitsPerComponent"],16)
         items[2].path.unlink()
         items[3].path.write_bytes(b'changed')
         restored=c.reopen(out,self.folder)
@@ -61,7 +65,7 @@ class ContactTests(unittest.TestCase):
         np.testing.assert_array_equal(c.rotate_proof(turned).pixels,pixels)
         self.assertIsNone(c.rotate_proof(None))
         self.assertIsNone(c.rotate_proof(c.Proof(path,None)).pixels)
-        dest=self.folder/'rotated.tif'
+        dest=self.folder/'rotated.pdf'
         c.save(dest,[turned])
         loaded=c.reopen(dest,self.folder)[0]
         self.assertTrue(loaded.rotated)
@@ -69,25 +73,19 @@ class ContactTests(unittest.TestCase):
         self.assertEqual(loaded.path,path)
         np.testing.assert_array_equal(loaded.pixels,turned.pixels)
 
-    def test_jpeg_pages(self):
-        items=[]
-        for i in range(37):
-            path=self.folder/f'Bild_{i}.CR2'
-            path.touch()
-            items.append(c.Proof(path,np.full((180,120),i*1500,dtype='uint16'),stamp=c.stamp(path),rotated=True))
-        first=self.folder/'sheet.jpg'
-        second=self.folder/'sheet_02.jpg'
-        second.write_bytes(b'original')
-        with self.assertRaises(FileExistsError):
-            c.save(first,items)
-        self.assertFalse(first.exists())
-        self.assertEqual(second.read_bytes(),b'original')
-        second.unlink()
-        c.save(first,items)
-        loaded=c.reopen(first,self.folder)+c.reopen(second,self.folder)
-        self.assertEqual([i.path for i in loaded],[i.path for i in items])
-        self.assertTrue(all(i.rotated for i in loaded))
-        self.assertLess(abs(int(loaded[-1].pixels[50,50])-54000),512)
+    def test_pdf_only_and_legacy_jpeg(self):
+        path=self.folder/'Ångström.CR2'
+        path.touch()
+        item=c.Proof(path,np.full((180,120),54000,dtype='uint16'),stamp=c.stamp(path),rotated=True)
+        for suffix in ('jpg','tif'):
+            with self.assertRaises(ValueError):
+                c.save(self.folder/f'contact.{suffix}',[item])
+        data,desc=c.page([item],"Test",0,1)
+        old=self.folder/'legacy.jpg'
+        c.Image.fromarray((data>>8).astype('uint8')).save(old,quality=95,comment=desc.encode('ascii'))
+        restored=c.reopen(old,self.folder)[0]
+        self.assertTrue(restored.rotated)
+        self.assertLess(abs(int(restored.pixels[50,50])-54000),512)
 
     def test_sheet_background(self):
         path=self.folder/'negative.CR2'
@@ -95,19 +93,15 @@ class ContactTests(unittest.TestCase):
         pixels=np.arange(360*540,dtype='uint16').reshape(360,540)
         item=c.Proof(path,pixels,stamp=c.stamp(path))
         for white in (False,True):
-            for ext in ('tif','jpg'):
-                out=self.folder/f'{white}.{ext}'
-                c.save(out,[item],**({'white':True} if white else {}))
-                with c.Image.open(out) as im:
-                    page=np.asarray(im)
-                    peak=np.iinfo(page.dtype).max
-                    self.assertEqual(page[0,0],peak if white else 0)
-                    self.assertTrue(np.ptp(page[:100])>peak*.7)
-                    self.assertTrue(np.ptp(page[490:560])>peak*.7)
-                restored=c.reopen(out,self.folder)[0]
-                self.assertEqual(restored.path,path)
-                if ext=='tif':
-                    np.testing.assert_array_equal(restored.pixels,pixels)
+            out=self.folder/f'{white}.pdf'
+            c.save(out,[item],**({'white':True} if white else {}))
+            page=next(c._pages(out))[2]()
+            self.assertEqual(page[0,0],65535 if white else 0)
+            self.assertGreater(np.ptp(page[:100]),45000)
+            self.assertGreater(np.ptp(page[490:560]),45000)
+            restored=c.reopen(out,self.folder)[0]
+            self.assertEqual(restored.path,path)
+            np.testing.assert_array_equal(restored.pixels,pixels)
 
     def test_portrait_a4_boundaries(self):
         self.assertEqual([c.page_count(n) for n in (1,36,37,72,73)],[1,1,2,2,3])
@@ -115,15 +109,14 @@ class ContactTests(unittest.TestCase):
         source=self.folder/'negative.CR2'
         source.touch()
         proof=c.Proof(source,np.zeros((360,540),dtype='uint16'),stamp=c.stamp(source))
-        out=self.folder/'a4.tif'
+        out=self.folder/'a4.pdf'
         c.save(out,[proof]*37,white=True)
-        with tifffile.TiffFile(out) as tif:
-            self.assertEqual(len(tif.pages),2)
-            for page in tif.pages:
-                self.assertEqual(page.shape,(3976,2811))
-                self.assertEqual(page.tags['XResolution'].value,(340,1))
-            self.assertEqual(tif.pages[1].asarray()[150,170],0)
-            self.assertEqual(tif.pages[1].asarray()[150,825],65535)
+        pages=list(c._pages(out))
+        self.assertEqual(len(pages),2)
+        last=pages[-1][2]()
+        self.assertEqual(last.shape,(3976,2811))
+        self.assertEqual(last[150,170],0)
+        self.assertEqual(last[150,825],65535)
         self.assertEqual(len(c.reopen(out,self.folder)),37)
 
     def test_legacy_six_column_sheet(self):

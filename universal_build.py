@@ -11,7 +11,7 @@ WORK=ROOT/'tmp/universal'
 APP=WORK/'dist'/(NAME+'.app')
 PY=WORK/'env/bin/python'
 PROBE=WORK/'camera41_raw_probe'
-PINS=['pyinstaller==6.22.3','pyinstaller-hooks-contrib==2026.11','pyobjc-framework-Cocoa==13.0',
+PINS=['pypdf==6.18.1','pyinstaller==6.22.3','pyinstaller-hooks-contrib==2026.11','pyobjc-framework-Cocoa==13.0',
       'pyobjc-core==13.0','tifffile==2026.9.20','macholib==1.16.4','packaging==26.4',
       'altgraph==0.17.5','setuptools==84.2.1']
 
@@ -63,7 +63,7 @@ def prepare():
 def build():
     files=[(ROOT/'assets/heif-915.u16be','assets'),(ROOT/'assets/Camera-BW.icns','assets'),(ROOT/'VERSION','.'),(ROOT/'LICENSE','Notices'),
            (ROOT/'third_party/licenses','Notices/third-party')]
-    for pkg in ['numpy','pillow','pyobjc-core','pyobjc-framework-Cocoa','tifffile','pyinstaller']:
+    for pkg in ['numpy','pillow','pyobjc-core','pyobjc-framework-Cocoa','tifffile','pypdf','pyinstaller']:
         dist=distribution(pkg)
         for file in dist.files or []:
             if '.dist-info/' in str(file) and file.name.upper().startswith(('LICENSE','NOTICE','COPYING')):

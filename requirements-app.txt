@@ -3,3 +3,4 @@ pillow==12.3.0
 pyobjc-framework-Cocoa==13.0
 tifffile==2026.9.20
 pyobjc-core==13.0
+pypdf==6.18.1

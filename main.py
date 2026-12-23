@@ -761,11 +761,7 @@ if __name__=="__main__":
         assert owner.c.path==selected.path and owner.d is None and owner.rect==owner.full
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            out=Path(tmp)/"check.tif"
-            jpg=out.with_suffix(".jpg")
-            contacts.save(jpg,browser.items)
-            previews=contacts.reopen(jpg,selected.path.parent)
-            assert previews[0].rotated==selected.rotated and previews[0].path==selected.path
+            out=Path(tmp)/"check.pdf"
             contacts.save(out,browser.items)
             restored=contacts.reopen(out,selected.path.parent)
             assert len(restored)==len(items) and restored[0].rotated==selected.rotated

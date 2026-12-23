@@ -93,17 +93,18 @@ class ContactWindow(NSObject):
             return add(v,x,y,w,24)
         self.folderButton=button("Choose folder…","folder",12,637,190)
         self.restore=button("Open sheet…","restore",204,637,130)
-        self.heading=label("Previews",345,639,112,15,True)
-        self.printButton=button("Print A4…","printSheet",465,637,124)
+        self.heading=label("Previews",345,639,211,15,True)
+        self.printButton=button("Print A4…","printSheet",564,637,124)
         self.printButton.setKeyEquivalent_("p")
         self.printButton.setKeyEquivalentModifierMask_(A.NSEventModifierFlagCommand)
-        self.printButton.setToolTip_("Print all previews on portrait A4 sheets or save as PDF.")
-        self.rotateButton=button("Rotate 180°","rotateAll",589,637,126)
+        self.printButton.setToolTip_("Print all previews on portrait A4 sheets.")
+        self.rotateButton=button("Rotate 180°","rotateAll",688,637,126)
         self.rotateButton.setToolTip_("Turn all previews and carry this orientation into conversion. Click again to undo. Original files stay unchanged.")
-        self.stopButton=button("Stop","cancel",715,637,75)
-        self.saveButton=button("Save JPEG…","save",790,637,118)
-        self.tiffButton=button("Save TIFF…","save",908,637,114)
-        self.saveButton.setToolTip_("Save up to 36 previews per portrait A4 JPEG. Additional pages are numbered.")
+        self.stopButton=button("Stop","cancel",814,637,75)
+        self.saveButton=button("Save PDF…","save",889,637,133)
+        self.saveButton.setKeyEquivalent_("s")
+        self.saveButton.setKeyEquivalentModifierMask_(A.NSEventModifierFlagCommand)
+        self.saveButton.setToolTip_("Save all pages as one PDF. Reopen it with Open sheet…")
         self.tiles=[]
         for i in range(12):
             x=16+(i%4)*252
@@ -134,7 +135,7 @@ class ContactWindow(NSObject):
                 mask=A.NSViewMinYMargin
                 if v==self.heading:
                     mask|=A.NSViewWidthSizable
-                elif x>=465:
+                elif x>=564:
                     mask|=A.NSViewMinXMargin
                 v.setAutoresizingMask_(mask)
         self.msg.setAutoresizingMask_(A.NSViewWidthSizable)
@@ -176,7 +177,6 @@ class ContactWindow(NSObject):
         self.convert.setEnabled_(self.selected is not None and not self.owner.busy and not self.writing)
         self.saveButton.setEnabled_(idle and any(it and it.pixels is not None for it in self.items))
         self.printButton.setEnabled_(self.saveButton.isEnabled())
-        self.tiffButton.setEnabled_(self.saveButton.isEnabled())
         self.count.setStringValue_(f"Page {self.page+1} of {(len(self.items)+11)//12}" if self.items else "No files")
 
     @objc.python_method
@@ -310,7 +310,7 @@ class ContactWindow(NSObject):
 
     def restore_(self,s):
         panel=A.NSOpenPanel.openPanel()
-        panel.setAllowedFileTypes_(["tif","tiff","jpg","jpeg"])
+        panel.setAllowedFileTypes_(["pdf","tif","tiff","jpg","jpeg"])
         if panel.runModal()!=A.NSModalResponseOK:
             return
         path=Path(panel.URL().path())
@@ -354,19 +354,17 @@ class ContactWindow(NSObject):
     def save_(self,s):
         panel=A.NSSavePanel.savePanel()
         background=self.backgroundSelector(panel)
-        jpeg=s==self.saveButton
-        panel.setAllowedFileTypes_(["jpg","jpeg"] if jpeg else ["tif","tiff"])
+        panel.setAllowedFileTypes_(["pdf"])
         suffix="_Contact_Sheet_180" if self.rotated else "_Contact_Sheet"
-        panel.setNameFieldStringValue_(self.items[0].path.parent.name+suffix+(".jpg" if jpeg else ".tif"))
-        count=(len(self.items)+contacts.PAGE-1)//contacts.PAGE if jpeg else 1
-        if count>1:
-            panel.setMessage_(f"Saving {count} JPEG files. Additional pages use _02, _03 and so on.")
+        panel.setNameFieldStringValue_(self.items[0].path.parent.name+suffix+".pdf")
+        count=contacts.page_count(len(self.items))
+        panel.setMessage_(f"One PDF · {count} portrait A4 {'page' if count==1 else 'pages'}")
         if panel.runModal()==A.NSModalResponseOK:
             path=Path(panel.URL().path())
             white=background.indexOfSelectedItem()==1
             items=list(self.items)
-            msg=f"Saved {count} JPEG files in {path.parent}" if count>1 else f"Saved   ·   {path}"
-            self.task(lambda:contacts.save(path,items,white=white),lambda _:self.message(msg),"Saving JPEG…" if jpeg else "Saving 16-bit TIFF…")
+            self.task(lambda:contacts.save(path,items,white=white),
+                      lambda _:self.message(f"Saved   ·   {path}"),"Saving PDF…")
 
     @objc.python_method
     def task(self,fn,done,msg):

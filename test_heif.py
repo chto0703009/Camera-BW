@@ -55,7 +55,7 @@ class PerspectiveTests(unittest.TestCase):
             other=root/'Frame2.heif'
             other.write_bytes(p.read_bytes())
             self.assertEqual(len(contacts.raw_files(root)),2)
-            sheet=root/'proof.jpg'
+            sheet=root/'proof.pdf'
             contacts.save(sheet,[contacts.rotate_proof(contacts.proof(other))])
             item=contacts.reopen(sheet,root)[0]
             self.assertTrue(item.rotated)
