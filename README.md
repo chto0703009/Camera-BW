@@ -1,6 +1,16 @@
 # Camera-BW 0.15.0
 
-Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
+Camera-BW turns camera scans of black-and-white film into positive photographs on macOS. Make a PDF contact sheet for a roll, double-click a frame to open the original scan, and export a grayscale JPEG or 8-bit or 16-bit TIFF.
+
+## Why Camera-BW?
+
+The clear edge of a developed negative tells you how much light passes through the film base and fog. Camera-BW uses that measurement as a starting point for black. You can then use the histogram to decide how much shadow detail to keep, where the midtones fall and how bright the highlights should be.
+
+With a compatible RAW scan, Camera-BW measures each Bayer channel separately and combines the readings at full resolution. For iPhone HEIC and HEIF scans, it can straighten a tilted view using the four film edges. Try the same frame with density or linear inversion and adjust film gamma in linear mode. Processing runs locally on your Mac and leaves the originals untouched.
+
+## Getting started
+
+This guide covers the 0.15.0 source on the main branch. The [0.10.2 installer](https://github.com/chto0703009/Camera-BW/releases/tag/v0.10.2) predates HEIF support, adjustable film gamma and PDF contact sheets. Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 [PDF guide](docs/Camera-BW-User-Guide.pdf) · [Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
 
