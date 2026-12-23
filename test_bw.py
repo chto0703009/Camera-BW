@@ -276,3 +276,17 @@ class Inversion(unittest.TestCase):
                     scale=65535 if fmt=='TIFF 16-bit' else 255
                     np.testing.assert_allclose(np.asarray(im),np.rint(expected*scale),atol=2 if fmt=='JPEG' else 0)
                     self.assertEqual(im.info['icc_profile'],bw.GRAY.read_bytes())
+
+    def test_safe_replace(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as folder:
+            out=Path(folder)/"photo.tif"
+            out.write_bytes(b"old")
+            args=(out,np.ones((32,32)),(0,0,32,32),1,1,0)
+            with patch.object(tifffile,'imwrite',side_effect=OSError("full")):
+                with self.assertRaises(OSError):
+                    bw.export(*args,replace=True)
+            self.assertEqual(out.read_bytes(),b"old")
+            self.assertEqual(list(out.parent.iterdir()),[out])
+            bw.export(*args,replace=True)
+            self.assertTrue(np.all(tifffile.imread(out)==65535))

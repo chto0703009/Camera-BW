@@ -1,5 +1,13 @@
 # Camera-BW release notes
 
+## 0.15.1
+
+- Correct repeating Bayer black levels in both RAW helpers. Reject unsupported patterns and add synthetic DNG tests.
+- Open scans with missing aperture metadata. Check the aperture manually when pairing such scans with a separate FB+F reference.
+- Run FB+F measurement, perspective correction, crop detection and initial histogram calculations in background tasks.
+- Replace existing photos and contact sheets after confirmation. Stage the new file before replacing the old one.
+- Handle superscript characters in contact sheet filenames. Remove unused exposure series and dark-frame analysis code.
+
 ## 0.15.0
 
 - Save every contact sheet as a single portrait A4 PDF with 36 frames per page. Reopen it with the original folder to select a scan. Legacy JPEG and TIFF sheets still open.

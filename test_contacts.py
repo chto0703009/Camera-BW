@@ -131,3 +131,20 @@ class ContactTests(unittest.TestCase):
         loaded=c.reopen(out,self.folder)
         self.assertEqual(len(loaded),36)
         self.assertTrue(np.all(loaded[-1].pixels==1234))
+
+    def test_numeric_filename(self):
+        for name in ('a1²3.cr2','a1²10.cr2','a2.cr2'):
+            (self.folder/name).touch()
+        self.assertEqual([p.name for p in c.raw_files(self.folder)],['a1²3.cr2','a1²10.cr2','a2.cr2'])
+
+    def test_pdf_replacement(self):
+        from unittest.mock import patch
+        path=self.folder/'roll.pdf'
+        path.write_bytes(b'old')
+        proof=c.Proof(self.folder/'sample.CR2',np.zeros((360,540),dtype='uint16'))
+        with patch.object(c,'_write_pdf',side_effect=OSError('full')):
+            with self.assertRaises(OSError):
+                c.save(path,[proof],replace=True)
+        self.assertEqual(path.read_bytes(),b'old')
+        c.save(path,[proof],replace=True)
+        self.assertEqual(len(PdfReader(path).pages),1)

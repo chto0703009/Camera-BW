@@ -8,6 +8,13 @@
 #include <string>
 
 namespace {
+// LibRaw folds small repeating tiles into the CFA channels, including
+// the second green. After adjust_bl(), each channel includes color.black.
+class Probe : public LibRaw {
+public:
+  void resolveBlackLevels() { adjust_bl(); }
+};
+
 const char *probeArchitecture() {
 #if defined(__aarch64__) || defined(__arm64__)
   return "arm64";
@@ -71,7 +78,7 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  LibRaw raw;
+  Probe raw;
   int code = raw.open_file(argv[1]);
   if (code != LIBRAW_SUCCESS) return fail("open_file", code);
   code = raw.unpack();
@@ -82,8 +89,13 @@ int main(int argc, char **argv) {
   }
 
   const auto &sizes = raw.imgdata.sizes;
+  raw.resolveBlackLevels();
   const auto &identity = raw.imgdata.idata;
   const auto &color = raw.imgdata.color;
+  if (color.cblack[4] && color.cblack[5]) {
+    std::cerr << "Black level pattern cannot be represented by four Bayer channels.\n";
+    return 7;
+  }
   const auto &other = raw.imgdata.other;
   const auto &shooting = raw.imgdata.shootinginfo;
   const auto &lens = raw.imgdata.lens;
@@ -134,10 +146,10 @@ int main(int argc, char **argv) {
            << "  \"cfa_visible_2x2\": \"" << cfa2x2(raw) << "\",\n"
            << "  \"black_level\": " << color.black << ",\n"
            << "  \"black_level_channels\": ["
-           << color.black + color.cblack[0] << ", "
-           << color.black + color.cblack[1] << ", "
-           << color.black + color.cblack[2] << ", "
-           << color.black + color.cblack[3] << "],\n"
+           << color.cblack[0] << ", "
+           << color.cblack[1] << ", "
+           << color.cblack[2] << ", "
+           << color.cblack[3] << "],\n"
            << "  \"white_level\": " << color.maximum << ",\n"
            << "  \"data_maximum\": " << color.data_maximum << ",\n"
            << "  \"linearity_limits\": [" << color.linear_max[0] << ", "

@@ -24,6 +24,16 @@ def exponent(value,black,white,film_gamma=None,compensation=0):
     return math.log(target)/math.log(fraction)
 
 
+def histogram_data(data,rect,white):
+    low,high=-.3,max(.8,white*1.25)
+    crop=bw.region(data,rect)
+    counts=np.zeros(700,dtype=np.int64)
+    for row in range(0,len(crop),256):
+        band=np.clip(crop[row:row+256],low,high)
+        counts+=np.histogram(band,bins=700,range=(low,high))[0]
+    return low,high,np.sqrt(counts/max(1,counts.max()))
+
+
 class BWHistogram(A.NSView):
     @objc.python_method
     def configure(self,owner):
@@ -37,16 +47,7 @@ class BWHistogram(A.NSView):
         self.points=levels(black,power,white,film_gamma,compensation)
         if self.source is not data or self.rect!=rect or (self.drag is None and white>=self.high):
             self.source,self.rect=data,rect
-            self.low=-.3
-            self.high=max(.8,white*1.25)
-            x,y,r,b=rect
-            crop=data[y:b,x:r]
-            counts=np.zeros(700,dtype=np.int64)
-            for row in range(0,len(crop),256):
-                band=np.clip(crop[row:row+256],self.low,self.high)
-                counts+=np.histogram(band,bins=700,range=(self.low,self.high))[0]
-            # Compress tall peaks so low-frequency shadows remain visible.
-            self.bars=np.sqrt(counts/max(1,counts.max()))
+            self.low,self.high,self.bars=histogram_data(data,rect,white)
         self.setNeedsDisplay_(True)
 
     @objc.python_method

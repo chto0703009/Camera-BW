@@ -11,7 +11,7 @@ from Foundation import NSMakeRect as box, NSObject, NSData
 from PyObjCTools import AppHelper
 import bw
 from app_info import NAME, VERSION
-from histogram import BWHistogram
+from histogram import BWHistogram, histogram_data
 from contact_window import ContactWindow
 from camerabw import heif
 
@@ -269,7 +269,7 @@ class Window(NSObject):
             self.performSelector_withObject_afterDelay_("resizePreview:",None,.15)
 
     def resizePreview_(self,s):
-        if self.c is not None and self.win.isVisible():
+        if self.c is not None and not self.busy and self.win.isVisible():
             self.resizingPreview=True
             try:
                 self.preview()
@@ -365,13 +365,15 @@ class Window(NSObject):
         self.scan.setTextColor_(A.NSColor.labelColor())
         self.scan.setStringValue_("Scan exposure  ·  Select FB+F to check the shutter speed.")
         self.headroom.setStringValue_("Keep the light, ISO and aperture fixed when changing shutter speed.")
+        self.headroom.setToolTip_(None)
         self.corrected=self.uncorrected=None
         if getattr(c,"heif",False):
             self.scan.setStringValue_("HEIF · Select a clear film edge for FB+F.")
             self.headroom.setStringValue_("Rendered luminance · RAW exposure advice unavailable.")
             self.title.setStringValue_(f"{c.path.name}     ·     HEIF")
         else:
-            self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     f/{c.aperture:g}     {bw.shutter_text(c.seconds)}")
+            lens="Aperture unknown" if c.aperture is None else f"f/{c.aperture:g}"
+            self.title.setStringValue_(f"{c.path.name}     ·     ISO {c.iso:g}     {lens}     {bw.shutter_text(c.seconds)}")
         self.title.setToolTip_(str(c.path))
         self.source_rect=self.full=self.rect=(0,0,c.linear.shape[1],c.linear.shape[0])
         self.turns=0
@@ -397,12 +399,31 @@ class Window(NSObject):
     def ref_(self,s):
         path=self.choose(reference=True)
         if path:
-            def work():
+            self.measure_base(path=path)
+
+    @objc.python_method
+    def measure_base(self,rect=None,path=None):
+        scan,angle=self.c,self.angle
+        phone=getattr(scan,"heif",False)
+        perspective=phone and bool(self.perspective.state())
+        def work():
+            known=True
+            if path is not None:
                 ref=bw.read(path)
-                bw.match(self.c,ref)
-                _,_,w,h=self.full
-                return bw.check_base(ref,bw.sample_cells((w//4,h//4,3*w//4,3*h//4)))
-            self.run(work,lambda f:self.setbase(f,path.name),reference=True)
+                known=bw.match(scan,ref)
+                h,w=scan.linear.shape
+                area=(w//4,h//4,3*w//4,3*h//4)
+            else:
+                ref,area=scan,rect
+            result=bw.check_base(ref,bw.sample_cells(area))
+            original=bw.density(bw.transmission(scan,result[0]))
+            if phone:
+                processed=heif.rectify(original) if perspective else None
+            else:
+                processed=bw.straighten(original,angle)
+            return result,original,processed,known
+        source=path.name if path else "film edge"
+        self.run(work,lambda args:self.setbase(source,*args),reference=True)
 
     @objc.python_method
     def scan_error(self,message):
@@ -413,24 +434,30 @@ class Window(NSObject):
                                       else "Sample rejected. Select a valid FB+F area or reference.")
 
     @objc.python_method
-    def setbase(self,result,source):
+    def setbase(self,source,result,original,processed,known):
         f,state,message,details=result
         colors={"ok":A.NSColor.systemGreenColor(), "longer":A.NSColor.systemOrangeColor(),
                 "caution":A.NSColor.systemOrangeColor(), "warning":A.NSColor.systemRedColor()}
         self.scan.setTextColor_(colors[state])
         self.scan.setStringValue_("Scan  ·  "+message)
-        self.headroom.setStringValue_(details)
+        if not known:
+            self.headroom.setStringValue_("Aperture unknown. Check that the scan and FB+F used the same aperture.")
+            self.headroom.setToolTip_(details)
+            self.scan.setTextColor_(A.NSColor.systemOrangeColor())
+        else:
+            self.headroom.setStringValue_(details)
+            self.headroom.setToolTip_(None)
         self.scan.setToolTip_(message+" If you change shutter speed, keep the light, ISO and aperture fixed and recheck FB+F.")
         self.f=f
         self.thumbnail_key=None
-        self.original=bw.density(bw.transmission(self.c,f))
+        self.original=original
         if getattr(self.c,"heif",False):
             self.scan.setToolTip_(message)
             self.uncorrected=self.original
-            self.corrected=heif.rectify(self.original) if self.perspective.state() else None
+            self.corrected=processed
             self.apply_perspective()
             return
-        self.d=bw.straighten(self.original,self.angle)
+        self.d=processed
         r,g,b=bw.weights(f)*100
         self.info.setStringValue_(f"FB+F  ·  {source}\nR {r:.2f} %   G {g:.2f} %   B {b:.2f} %\nFull resolution · Local RAW weights")
         self.estimate_white()
@@ -440,7 +467,12 @@ class Window(NSObject):
             self.status.setStringValue_("Select FB+F to check perspective." if s.state() else "Perspective off. Select FB+F.")
             return
         if s.state() and self.corrected is None:
-            self.corrected=heif.rectify(self.uncorrected)
+            data=self.uncorrected
+            def ready(result):
+                self.corrected=result
+                self.apply_perspective()
+            self.run(lambda:heif.rectify(data),ready)
+            return
         self.apply_perspective()
 
     @objc.python_method
@@ -453,8 +485,7 @@ class Window(NSObject):
         self.thumbnail_key=None
         state="Perspective corrected" if active else ("No reliable skew detected" if enabled else "Perspective off")
         self.info.setStringValue_(f"FB+F  ·  Film edge\nHEIF  ·  sRGB luminance\n{state}")
-        self.estimate_white()
-        self.status.setStringValue_(state+". Check the frame before cropping. FB+F uses the original image.")
+        self.estimate_white(note=state+". Check the frame before cropping. FB+F uses the original image.")
 
     @objc.python_method
     def selection_frame(self):
@@ -476,22 +507,39 @@ class Window(NSObject):
         self.mode=None if self.mode==mode else mode
         self.suggestion=self.pending=None
         self.pending_angle=0.0
-        edges=None
+        scan,data=self.c,self.original
+        level=bool(self.level.state())
         if self.mode=="FB+F":
-            cells,edges=bw.suggest_base(self.c)
-            if cells:
-                self.suggestion=tuple(2*v for v in cells)
-                edges=[tuple((2*x,2*y) for x,y in edge) for edge in edges]
-        rotation=""
-        if self.mode=="the crop" and self.original is not None:
-            if self.level.state():
-                self.pending_angle=bw.frame_angle(self.original)
-                rotation="No reliable tilt detected. "
-            if self.pending_angle:
-                direction="counterclockwise" if self.pending_angle>0 else "clockwise"
-                rotation=f"Straightening {abs(self.pending_angle):.2f}° {direction}. "
-            self.pending=bw.straighten(self.original,self.pending_angle)
-            self.suggestion=bw.suggest_crop(self.pending,self.pending_angle)
+            self.run(lambda:bw.suggest_base(scan),self.base_ready)
+        elif self.mode=="the crop" and data is not None:
+            def work():
+                angle=bw.frame_angle(data) if level else 0.0
+                pending=bw.straighten(data,angle)
+                return angle,pending,bw.suggest_crop(pending,angle)
+            self.run(work,self.crop_ready)
+        else:
+            self.show_selection()
+
+    @objc.python_method
+    def base_ready(self,result):
+        cells,edges=result
+        if cells:
+            self.suggestion=tuple(2*v for v in cells)
+            edges=[tuple((2*x,2*y) for x,y in edge) for edge in edges]
+        self.show_selection(edges=edges)
+
+    @objc.python_method
+    def crop_ready(self,result):
+        self.pending_angle,self.pending,self.suggestion=result
+        rotation="No reliable tilt detected. " if self.level.state() else ""
+        if self.pending_angle:
+            direction="counterclockwise" if self.pending_angle>0 else "clockwise"
+            rotation=f"Straightening {abs(self.pending_angle):.2f}° {direction}. "
+        self.show_selection(rotation=rotation)
+
+    @objc.python_method
+    def show_selection(self,edges=None,rotation=""):
+        mode=self.mode
         self.preview()
         self.status.setStringValue_(f"Drag a rectangle to select {mode}. Click the same button again to cancel." if self.mode else "Selection canceled.")
         if self.suggestion:
@@ -532,24 +580,24 @@ class Window(NSObject):
     def selected(self,rect):
         try:
             if self.mode=="FB+F":
-                self.setbase(bw.check_base(self.c,bw.sample_cells(rect)),"film edge")
+                self.measure_base(rect=rect)
             elif self.mode:
                 x,y,a,b=rect
                 if min(a-x,b-y)<32: raise ValueError("Select a larger area.")
-                bounds=None
-                if self.pending is not None and rect!=self.suggestion:
-                    bounds=bw.film_bounds(self.pending)
+                pending,angle=self.pending,self.pending_angle
+                manual=rect!=self.suggestion
                 _,_,width,height=self.full
-                adjusted=bw.inset_crop(rect,(height,width),self.pending_angle,bounds)
-                self.d=self.pending
-                self.angle=self.pending_angle
-                self.rect=adjusted
-                self.estimate_white()
-                if adjusted!=rect:
-                    l,t,r,u=adjusted
-                    self.status.setStringValue_(
-                        f"Auto inset (px)  ·  left {l-x}   right {a-r}   top {t-y}   bottom {b-u}.  "
-                        +str(self.status.stringValue()))
+                def work():
+                    bounds=bw.film_bounds(pending) if manual and pending is not None else None
+                    return bw.inset_crop(rect,(height,width),angle,bounds)
+                def accepted(adjusted):
+                    self.d,self.angle,self.rect=pending,angle,adjusted
+                    note=""
+                    if adjusted!=rect:
+                        l,t,r,u=adjusted
+                        note=f"Auto inset (px)  ·  left {l-x}   right {a-r}   top {t-y}   bottom {b-u}."
+                    self.estimate_white(note=note)
+                self.run(work,accepted)
         except ValueError as e:
             if self.mode=="FB+F":
                 self.scan_error(str(e))
@@ -577,21 +625,31 @@ class Window(NSObject):
         self.estimate_white(reset=True)
 
     @objc.python_method
-    def estimate_white(self,reset=False):
+    def estimate_white(self,reset=False,note=""):
         self.mode=self.pending=None
-        msg="Select FB+F to preview the positive."
-        if self.d is not None:
+        data,rect=self.d,self.rect
+        if data is None:
+            self.preview()
+            self.update()
+            self.status.setStringValue_("Select FB+F to preview the positive.")
+            return
+        def work():
             try:
-                end=bw.estimate(self.d,self.rect)
-                self.end.setMaxValue_(max(3.0,end*1.25))
-                self.end.setDoubleValue_(end)
+                end=bw.estimate(data,rect)
                 msg="Tones reset to the original values for this crop." if reset else "White point estimated from the crop. Drag the black, gray or white handles below the histogram to adjust tones."
             except ValueError as e:
-                self.end.setDoubleValue_(1)
+                end=1.0
                 msg=str(e)+" Temporary white point set to 1.0."
-        self.preview()
-        self.update()
-        self.status.setStringValue_(msg)
+            return end,msg,histogram_data(data,rect,end)
+        def ready(result):
+            end,msg,hist=result
+            self.end.setMaxValue_(max(3.0,end*1.25))
+            self.end.setDoubleValue_(end)
+            self.hist.source,self.hist.rect=data,rect
+            self.hist.low,self.hist.high,self.hist.bars=hist
+            self.preview()
+            self.status.setStringValue_(note or msg)
+        self.run(work,ready)
 
     def resetBlack_(self,s):
         self.black.setDoubleValue_(0)
@@ -690,11 +748,9 @@ class Window(NSObject):
         p.setNameFieldStringValue_(self.c.path.stem+suffix+"."+extensions[0])
         if p.runModal()==A.NSModalResponseOK:
             path=Path(p.URL().path())
-            if path.exists():
-                self.status.setStringValue_("This file already exists. Choose a new name.")
-                return
+            replace=path.exists()
             args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt,gamma,self.compensation())
-            self.run(lambda:bw.export(*args),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
+            self.run(lambda:bw.export(*args,replace=replace),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
 
     def showAbout_(self,sender):
         credits=A.NSAttributedString.alloc().initWithString_(
@@ -771,7 +827,15 @@ if __name__=="__main__":
         owner.loaded(bw.read(Path(sys.argv[2])))
         assert owner.win.styleMask() & A.NSWindowStyleMaskResizable
         assert owner.win.collectionBehavior() & A.NSWindowCollectionBehaviorFullScreenPrimary
+        def wait_for_processing():
+            import time
+            deadline=time.monotonic()+120
+            while owner.busy:
+                if time.monotonic()>deadline:
+                    raise RuntimeError("Processing timed out")
+                A.NSRunLoop.currentRunLoop().runUntilDate_(A.NSDate.dateWithTimeIntervalSinceNow_(.01))
         owner.pick_(None)
+        wait_for_processing()
         owner.win.setContentSize_((1150,760))
         assert owner.canvas.bounds().size.width==owner.hist.bounds().size.width==840
         if owner.suggestion:
@@ -788,6 +852,7 @@ if __name__=="__main__":
             owner.accept_(None)
         else:
             owner.selected(tuple(map(int,sys.argv[4].split(","))))
+        wait_for_processing()
         if getattr(owner.c,"heif",False):
             assert owner.ref.isHidden() and not owner.perspective.isHidden()
             assert not owner.compRow.isHidden() and owner.compensation()==100
@@ -801,19 +866,23 @@ if __name__=="__main__":
             owner.adjust_(owner.compSlider)
             corrected=owner.d
             owner.perspective.performClick_(None)
+            wait_for_processing()
             assert owner.d is owner.uncorrected and owner.d.shape==owner.c.linear.shape
             owner.perspective.performClick_(None)
+            wait_for_processing()
             assert owner.d is corrected
         else:
             assert owner.compRow.isHidden() and owner.compensation()==0
             assert owner.d.shape==owner.c.linear.shape
         owner.crop_(None)
+        wait_for_processing()
         if sys.argv[5]=="auto":
             assert owner.accept.isEnabled() and not owner.accept.isHidden()
             print(owner.suggestion,owner.pending_angle)
             owner.accept_(None)
         else:
             owner.selected(tuple(map(int,sys.argv[5].split(","))))
+        wait_for_processing()
         owner.rotate_(None)
         owner.rotate_(None)
         assert owner.save.isEnabled()
@@ -824,6 +893,7 @@ if __name__=="__main__":
         owner.end.setDoubleValue_(owner.end.maxValue())
         owner.adjust_(owner.end)
         owner.toneReset.performClick_(None)
+        wait_for_processing()
         assert before==(owner.rect,owner.angle,owner.turns,owner.hist.points,owner.hist.high)
         assert owner.power.doubleValue()==1 and owner.black.doubleValue()==0
         assert np.array_equal(base,owner.f)

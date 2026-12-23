@@ -36,6 +36,7 @@ test_bw.py
 test_contacts.py
 test_heif.py
 test_histogram.py
+test_raw.py
 third_party/libraw/LibRaw-0.22.1.tar.gz
 third_party/libraw/LibRaw-0.22.3.tar.gz
 third_party/licenses/jpeg-turbo/LICENSE.md

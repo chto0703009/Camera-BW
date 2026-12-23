@@ -42,7 +42,7 @@ def rotate_proof(item):
 
 def raw_files(folder):
     def key(p):
-        return [int(s) if s.isdigit() else s for s in re.split(r'(\d+)',p.name.casefold())]
+        return [int(s) if s.isdecimal() else s for s in re.split(r'(\d+)',p.name.casefold())]
     return sorted((p for p in Path(folder).iterdir() if not p.name.startswith('.')
                    and (is_raw(p) or heif.supported(p)) and p.is_file()),key=key)
 
@@ -178,18 +178,14 @@ def _write_pdf(stream,items,white):
     writer.write(stream)
 
 
-def save(path,items,*,white=False):
+def save(path,items,*,white=False,replace=False):
     if not items or any(item is None for item in items):
         raise ValueError('Wait for all previews before saving.')
     path=Path(path)
     if path.suffix.lower()!='.pdf':
         raise ValueError('Choose a PDF filename.')
-    with path.open('xb') as stream:
-        try:
-            _write_pdf(stream,items,white)
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
+    with bw.output_file(path,replace) as stream:
+        _write_pdf(stream,items,white)
 
 
 def _pdf_pages(path):

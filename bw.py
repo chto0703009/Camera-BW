@@ -2,6 +2,9 @@
 """Two-point B&W inversion from the original visible RGGB mosaic."""
 from pathlib import Path
 import math
+import os
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
 from functools import lru_cache
 import numpy as np
 import tifffile
@@ -52,11 +55,13 @@ def match(c, ref):
     if not math.isclose(c.seconds, ref.seconds, rel_tol=1e-6):
         raise ValueError(f"Scan {shutter_text(c.seconds)}, reference {shutter_text(ref.seconds)}. "
                          "Rescan FB+F at the same shutter speed as the negative.")
+    known = c.aperture is not None and ref.aperture is not None
     if (c.body != ref.body or c.linear.shape != ref.linear.shape or c.iso != ref.iso or
-            not math.isclose(c.aperture, ref.aperture, rel_tol=1e-6)):
+            (known and not math.isclose(c.aperture, ref.aperture, rel_tol=1e-6))):
         raise ValueError("The FB+F reference must match the camera, image size, ISO, shutter speed and aperture.")
     if c.sha256 == ref.sha256:
         raise ValueError("This is the same image. Select the film edge in the preview.")
+    return known
 
 
 # Nominal camera dial values, shortest to longest. EXIF times may be rounded.
@@ -278,7 +283,25 @@ def _invert(d, endpoint, power, black, film_gamma):
 FORMATS = {"TIFF 16-bit": ("tif","tiff"), "TIFF 8-bit": ("tif","tiff"), "JPEG": ("jpg","jpeg")}
 
 
-def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None, compensation=0):
+@contextmanager
+def output_file(path,replace=False):
+    """Only replace an approved destination after the new file closes successfully."""
+    if replace:
+        with TemporaryDirectory(dir=path.parent,prefix=".Camera-BW-") as directory:
+            staged=Path(directory)/path.name
+            with staged.open("xb") as stream:
+                yield stream
+            os.replace(staged,path)
+    else:
+        with path.open("xb") as stream:
+            try:
+                yield stream
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+
+
+def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None, compensation=0, *, replace=False):
     path=Path(path)
     if fmt not in FORMATS or path.suffix.lower()[1:] not in FORMATS[fmt]:
         raise ValueError("Choose a filename matching the selected format.")
@@ -289,16 +312,12 @@ def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", 
         tones=render(view[y:y+256],endpoint,power,black,film_gamma,compensation)
         pixels[y:y+256]=np.rint(tones*np.iinfo(dtype).max)
     profile=GRAY.read_bytes()
-    with path.open('xb') as stream:
-        try:
-            if fmt=="JPEG":
-                Image.fromarray(pixels).save(stream,format="JPEG",quality=95,dpi=(360,360),icc_profile=profile)
-                return
-            tifffile.imwrite(stream,pixels,photometric='minisblack',resolution=(360,360),
-                              resolutionunit='INCH',iccprofile=profile,metadata=None)
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
+    with output_file(path,replace) as stream:
+        if fmt=="JPEG":
+            Image.fromarray(pixels).save(stream,format="JPEG",quality=95,dpi=(360,360),icc_profile=profile)
+            return
+        tifffile.imwrite(stream,pixels,photometric='minisblack',resolution=(360,360),
+                         resolutionunit='INCH',iccprofile=profile,metadata=None)
 
 
 def inset_crop(rect, shape, angle=0, bounds=None):

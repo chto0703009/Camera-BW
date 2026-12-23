@@ -1,4 +1,4 @@
-# Camera-BW 0.15.0
+# Camera-BW 0.15.1
 
 Camera-BW turns camera scans of black-and-white film into positive photographs on macOS. Make a PDF contact sheet for a roll, double-click a frame to open the original scan, and export a grayscale JPEG or 8-bit or 16-bit TIFF.
 
@@ -10,7 +10,7 @@ With a compatible RAW scan, Camera-BW measures each Bayer channel separately and
 
 ## Getting started
 
-[Download Camera-BW 0.15.0 for macOS (Universal DMG)](https://github.com/chto0703009/Camera-BW/releases/download/v0.15.0/Camera-BW-0.15.0-Universal.dmg) · [Release notes and checksum](https://github.com/chto0703009/Camera-BW/releases/tag/v0.15.0)
+[Latest published installer and checksum](https://github.com/chto0703009/Camera-BW/releases/latest)
 
 Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
@@ -36,10 +36,10 @@ Drag an edge or corner to resize the main window or contact sheet. Click the gre
 
 1. Click **Open scan…** and select a scan of your negative.
 2. Choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
-3. For RAW only, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height.
+3. For RAW only, click **Open separate FB+F RAW…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height. If a manual lens reports no aperture, verify that both scans used the same setting.
 4. Click **Crop**. Inspect the yellow frame and choose **Use crop**, or drag your own rectangle. Click **Crop** again to cancel. Use **Turn 90°** to rotate the result clockwise.
 5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000), the midtone exponent to 1.00 and white to the original estimate for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
-6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save with a new filename. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
+6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save. Confirm **Replace** to overwrite an existing export. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
 
 ## Suggested film base plus fog
 
@@ -77,7 +77,7 @@ Use the menu below the histogram to compare **Density** (the default) with **Lin
 
 ## RAW processing
 
-Camera-BW converts each visible RAW photosite into one grayscale pixel. It divides the black-corrected reading by the FB+F median for its own channel (R, G1, G2 or B). This assumes the developed image is neutral. Tint, uneven illumination or a poor FB+F sample may cause a fine grid pattern.
+Camera-BW converts each visible RAW photosite into one grayscale pixel. LibRaw resolves repeating black levels for the four Bayer positions. A pattern that cannot be reduced to four levels stops conversion with a warning. It divides the black-corrected reading by the FB+F median for its own channel (R, G1, G2 or B). This assumes the developed image is neutral. Tint, uneven illumination or a poor FB+F sample may cause a fine grid pattern.
 
 In smooth areas a symmetric 3 × 3 neighborhood combines the four Bayer phases in proportion to their FB+F signals. As a site differs from this local estimate by 0.5% to 2%, the app progressively restores its individual reading. Stronger differences retain the site reading. More grain and noise may be visible than with the previous four-site average.
 

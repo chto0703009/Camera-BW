@@ -363,7 +363,8 @@ class ContactWindow(NSObject):
             path=Path(panel.URL().path())
             white=background.indexOfSelectedItem()==1
             items=list(self.items)
-            self.task(lambda:contacts.save(path,items,white=white),
+            replace=path.exists()
+            self.task(lambda:contacts.save(path,items,white=white,replace=replace),
                       lambda _:self.message(f"Saved   ·   {path}"),"Saving PDF…")
 
     @objc.python_method
