@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.10.3
+
+- Choose a black or white background when saving JPEG or TIFF contact sheets. Black is the default. White uses dark labels for printing.
+
 ## 0.10.2
 
 - The sidebar now follows the histogram order from black point through midtones to white point.

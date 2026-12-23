@@ -267,8 +267,23 @@ class ContactWindow(NSObject):
         self.heading.setStringValue_(f"{items[0].path.parent.name}   ·   Saved contact sheet")
         self.finished()
 
+    @objc.python_method
+    def backgroundSelector(self,panel):
+        accessory=A.NSView.alloc().initWithFrame_(box(0,0,330,44))
+        title=A.NSTextField.labelWithString_("Background")
+        title.setFrame_(box(8,11,100,22))
+        accessory.addSubview_(title)
+        menu=A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(108,7,212,30),False)
+        menu.addItemsWithTitles_(["Black","White (save ink)"])
+        menu.selectItemAtIndex_(0)
+        menu.setAccessibilityLabel_("Contact sheet background")
+        accessory.addSubview_(menu)
+        panel.setAccessoryView_(accessory)
+        return menu
+
     def save_(self,s):
         panel=A.NSSavePanel.savePanel()
+        background=self.backgroundSelector(panel)
         jpeg=s==self.saveButton
         panel.setAllowedFileTypes_(["jpg","jpeg"] if jpeg else ["tif","tiff"])
         suffix="_Contact_Sheet_180" if self.rotated else "_Contact_Sheet"
@@ -278,9 +293,10 @@ class ContactWindow(NSObject):
             panel.setMessage_(f"Saving {count} JPEG files. Additional pages use _02, _03 and so on.")
         if panel.runModal()==A.NSModalResponseOK:
             path=Path(panel.URL().path())
+            white=background.indexOfSelectedItem()==1
             items=list(self.items)
             msg=f"Saved {count} JPEG files in {path.parent}" if count>1 else f"Saved   ·   {path}"
-            self.task(lambda:contacts.save(path,items),lambda _:self.message(msg),"Saving JPEG…" if jpeg else "Saving 16-bit TIFF…")
+            self.task(lambda:contacts.save(path,items,white=white),lambda _:self.message(msg),"Saving JPEG…" if jpeg else "Saving 16-bit TIFF…")
 
     @objc.python_method
     def task(self,fn,done,msg):

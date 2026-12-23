@@ -1,4 +1,4 @@
-# Camera-BW 0.10.2
+# Camera-BW 0.10.3
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -117,6 +117,8 @@ Click **Contact sheet…** and then **Choose RAW folder…**. The browser lists 
 **Rotate 180°** turns every preview on every page, including frames still loading. Click again to undo. Filenames stay upright and in the same order. Saving preserves the displayed orientation. Opening a RAW from the sheet carries the rotation through FB+F selection, cropping and export. The RAW file stays unchanged. For older sheets without orientation metadata, the default _Contact_Sheet_180.tif suffix indicates rotation.
 
 Use **Previous** and **Next** to browse 12 previews per screen. Select a thumbnail and click **Open for conversion** or press Return. The main window reads the original RAW with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
+
+In the save dialog, **Background** defaults to **Black**. Choose **White (save ink)** for printing. The background and labels change on every page. The photographs keep their original tones.
 
 **Save JPEG…** writes up to 36 previews per file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 36 previews per page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original RAW folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
 

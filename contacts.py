@@ -103,20 +103,21 @@ def tile(i):
     return LEFT+(i%6)*CW+17, TOP+(i//6)*CH
 
 
-def page(items,folder,offset,total):
+def page(items,folder,offset,total,white=False):
     w,h=layout(min(total,PAGE))
-    labels=Image.new('L',(w,h),17)
+    labels=Image.new('L',(w,h),255 if white else 0)
+    title,subtitle,index,filename,missing=(0,52,60,0,65) if white else (248,187,170,247,200)
     draw=ImageDraw.Draw(labels)
     big,small,number=font(35,True),font(22),font(22,True)
-    draw.text((LEFT+17,22),fit(draw,folder,big,w-2*LEFT-34),font=big,fill=248)
-    draw.text((LEFT+17,71),f'Camera-BW    /    CONTACT SHEET    /    {offset+1}–{offset+len(items)} of {total}',font=small,fill=187)
+    draw.text((LEFT+17,22),fit(draw,folder,big,w-2*LEFT-34),font=big,fill=title)
+    draw.text((LEFT+17,71),f'Camera-BW    /    CONTACT SHEET    /    {offset+1}–{offset+len(items)} of {total}',font=small,fill=subtitle)
     records=[]
     for i,item in enumerate(items):
         x,y=tile(i)
-        draw.text((x,y+10+TH),f'{offset+i+1:02}',font=number,fill=170)
-        draw.text((x+68,y+10+TH),fit(draw,item.path.name,small,TW-68),font=small,fill=247)
+        draw.text((x,y+10+TH),f'{offset+i+1:02}',font=number,fill=index)
+        draw.text((x+68,y+10+TH),fit(draw,item.path.name,small,TW-68),font=small,fill=filename)
         if item.pixels is None:
-            draw.text((x+TW//2,y+TH//2),'Preview unavailable',font=small,fill=200,anchor='mm')
+            draw.text((x+TW//2,y+TH//2),'Preview unavailable',font=small,fill=missing,anchor='mm')
         records.append([item.path.name,list(item.stamp),list(item.pixels.shape) if item.pixels is not None else []])
     data=np.asarray(labels).astype('uint16')*257
     for i,item in enumerate(items):
@@ -129,7 +130,7 @@ def page(items,folder,offset,total):
     return data,json.dumps(dict(schema=SCHEMA,items=records,rotated=items[0].rotated))
 
 
-def save(path,items):
+def save(path,items,*,white=False):
     if not items or any(item is None for item in items):
         raise ValueError('Wait for all previews before saving.')
     path=Path(path)
@@ -138,7 +139,7 @@ def save(path,items):
         try:
             for n,offset in enumerate(range(0,len(items),PAGE),1):
                 dest=path if n==1 else path.with_name(f"{path.stem}_{n:02}{path.suffix}")
-                data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items))
+                data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items),white)
                 with dest.open('xb') as stream:
                     created.append(dest)
                     Image.fromarray((data>>8).astype('uint8')).save(
@@ -156,7 +157,7 @@ def save(path,items):
         try:
             with tifffile.TiffWriter(stream,bigtiff=len(items)>5000) as writer:
                 for offset in range(0,len(items),PAGE):
-                    data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items))
+                    data,desc=page(items[offset:offset+PAGE],items[0].path.parent.name,offset,len(items),white)
                     writer.write(data,photometric='minisblack',metadata=None,description=desc,
                                  resolution=(300,300),resolutionunit='INCH',iccprofile=profile)
         except Exception:

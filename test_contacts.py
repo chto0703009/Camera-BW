@@ -88,3 +88,23 @@ class ContactTests(unittest.TestCase):
         self.assertEqual([i.path for i in loaded],[i.path for i in items])
         self.assertTrue(all(i.rotated for i in loaded))
         self.assertLess(abs(int(loaded[-1].pixels[50,50])-54000),512)
+
+    def test_sheet_background(self):
+        path=self.folder/'negative.CR2'
+        path.touch()
+        pixels=np.arange(360*540,dtype='uint16').reshape(360,540)
+        item=c.Proof(path,pixels,stamp=c.stamp(path))
+        for white in (False,True):
+            for ext in ('tif','jpg'):
+                out=self.folder/f'{white}.{ext}'
+                c.save(out,[item],**({'white':True} if white else {}))
+                with c.Image.open(out) as im:
+                    page=np.asarray(im)
+                    peak=np.iinfo(page.dtype).max
+                    self.assertEqual(page[0,0],peak if white else 0)
+                    self.assertTrue(np.ptp(page[:100])>peak*.7)
+                    self.assertTrue(np.ptp(page[-90:])>peak*.7)
+                restored=c.reopen(out,self.folder)[0]
+                self.assertEqual(restored.path,path)
+                if ext=='tif':
+                    np.testing.assert_array_equal(restored.pixels,pixels)
