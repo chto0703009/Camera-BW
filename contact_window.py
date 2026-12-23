@@ -62,6 +62,7 @@ class ContactWindow(NSObject):
             tile=button("","pick",x,y,244)
             tile.setFrame_(box(x,y,244,152))
             tile.setTag_(i)
+            tile.setIgnoresMultiClick_(False)
             tile.setBordered_(False)
             tile.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
             name=label("",x,y-26,244,12)
@@ -72,7 +73,7 @@ class ContactWindow(NSObject):
         self.count=label("",123,16,120,13)
         self.count.setAlignment_(A.NSTextAlignmentCenter)
         self.next=button("Next","next",250,14,90)
-        self.choice=label("Select a preview to open its original RAW.",357,16,448,13,True)
+        self.choice=label("Double-click a preview to open its original RAW.",357,16,448,13,True)
         self.convert=button("Open for conversion","convert",809,14,213)
         self.convert.setKeyEquivalent_("\r")
         for v in self.win.contentView().subviews():
@@ -145,7 +146,7 @@ class ContactWindow(NSObject):
             label.setTextColor_(A.NSColor.controlAccentColor() if n==self.selected else A.NSColor.labelColor())
             tile.setState_(int(n==self.selected))
         self.choice.setStringValue_(self.items[self.selected].path.name if self.selected is not None
-                                    else "Select a preview to open its original RAW.")
+                                    else "Double-click a preview to open its original RAW.")
         self.controls()
 
     def rotateAll_(self,s):
@@ -166,7 +167,14 @@ class ContactWindow(NSObject):
         self.refresh()
 
     def pick_(self,s):
-        self.selected=12*self.page+s.tag()
+        index=12*self.page+s.tag()
+        event=A.NSApplication.sharedApplication().currentEvent()
+        if (self.selected==index and event is not None
+                and event.type() in (A.NSEventTypeLeftMouseDown,A.NSEventTypeLeftMouseUp)
+                and event.clickCount()==2):
+            self.convert_(s)
+            return
+        self.selected=index
         self.refresh()
 
     def convert_(self,s):
@@ -239,7 +247,7 @@ class ContactWindow(NSObject):
         self.page=min(self.page,max(0,(len(self.items)-1)//12))
         errors=sum(it.pixels is None for it in self.items)
         prefix="Stopped. " if self.stop.is_set() else ""
-        self.message(f"{prefix}{len(self.items)} processed, {errors} unavailable. Estimated positives only. Select an image to convert its RAW.")
+        self.message(f"{prefix}{len(self.items)} processed, {errors} unavailable. Estimated positives only. Double-click a preview to open its RAW.")
         self.refresh()
 
     def cancel_(self,s):

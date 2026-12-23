@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.11.1
+
+- Double-click a contact sheet preview to open its original RAW for conversion. A single click still selects the preview.
+
 ## 0.11.0
 
 - Choose Density or Linear inversion below the histogram. Film gamma defaults to 0.60 and can be reset independently of tone controls.
