@@ -1,5 +1,10 @@
 # Camera-BW release notes
 
+## 0.14.0
+
+- Print contact sheets on portrait A4 with Command–P. Image numbers continue across pages of up to 28 previews. Choose a white print background to save ink.
+- JPEG and TIFF sheets use the same portrait layout. Older six-column sheets still open.
+
 ## 0.13.0
 
 - Adjust HEIF compensation from 0 to 100% or switch it off. The Valoi 915 curve starts at full strength on HEIC and HEIF scans.

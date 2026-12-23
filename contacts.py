@@ -11,10 +11,12 @@ from camerabw.exposure import is_raw
 from camerabw import heif
 import bw
 
-PAGE=36
+COLS,ROWS=4,7
+PAGE=COLS*ROWS
+A4=(2480,3508)  # 210 × 297 mm at 300 ppi
 TW,TH=540,360
-CW,CH=574,422
-LEFT,TOP=40,118
+CW,CH=574,450
+LEFT,TOP=109,222
 SCHEMA='camera-bw.contacts.1'
 LEGACY_SCHEMA='camera41.contacts.1'
 
@@ -95,28 +97,37 @@ def fit(draw,text,f,width):
     return text[:n]+'…'+text[-n:]
 
 
-def layout(count):
-    cols=min(6,max(1,count))
-    return (2*LEFT+cols*CW, TOP+((count+cols-1)//cols)*CH+36)
+def tile(i,legacy=False):
+    if legacy:
+        # Original six-column Camera-BW and Camera-41 sheets.
+        return 57+(i%6)*574,118+(i//6)*422
+    return LEFT+(i%COLS)*CW,TOP+(i//COLS)*CH
 
 
-def tile(i):
-    return LEFT+(i%6)*CW+17, TOP+(i//6)*CH
+def page_count(total):
+    return (total+PAGE-1)//PAGE
 
 
 def page(items,folder,offset,total,white=False):
-    w,h=layout(min(total,PAGE))
+    w,h=A4
     labels=Image.new('L',(w,h),255 if white else 0)
     title,subtitle,index,filename,missing=(0,52,60,0,65) if white else (248,187,170,247,200)
     draw=ImageDraw.Draw(labels)
-    big,small,number=font(35,True),font(22),font(22,True)
-    draw.text((LEFT+17,22),fit(draw,folder,big,w-2*LEFT-34),font=big,fill=title)
-    draw.text((LEFT+17,71),f'Camera-BW    /    CONTACT SHEET    /    {offset+1}–{offset+len(items)} of {total}',font=small,fill=subtitle)
+    big,small,number=font(45,True),font(29),font(29,True)
+    page_no=offset//PAGE+1
+    draw.text((LEFT,60),fit(draw,folder,big,w-2*LEFT-420),font=big,fill=title)
+    draw.text((w-LEFT,60),f"Page {page_no} / {page_count(total)}",anchor='ra',font=big,fill=title)
+    draw.text((LEFT,130),f'Camera-BW    /    CONTACT SHEET    /    {offset+1}–{offset+len(items)} of {total}',font=small,fill=subtitle)
+    draw.line((LEFT,185,w-LEFT,185),fill=index,width=2)
+    draw.line((LEFT,h-136,w-LEFT,h-136),fill=index,width=2)
+    draw.text((LEFT,h-114),'Camera-BW',font=number,fill=subtitle)
+    draw.text((w-LEFT,h-114),f'{page_no} / {page_count(total)}',font=small,fill=subtitle,anchor='ra')
     records=[]
     for i,item in enumerate(items):
         x,y=tile(i)
         draw.text((x,y+10+TH),f'{offset+i+1:02}',font=number,fill=index)
-        draw.text((x+68,y+10+TH),fit(draw,item.path.name,small,TW-68),font=small,fill=filename)
+        gap=max(68,round(draw.textlength(str(offset+i+1),font=number))+18)
+        draw.text((x+gap,y+10+TH),fit(draw,item.path.name,small,TW-gap),font=small,fill=filename)
         if item.pixels is None:
             draw.text((x+TW//2,y+TH//2),'Preview unavailable',font=small,fill=missing,anchor='mm')
         records.append([item.path.name,list(item.stamp),list(item.pixels.shape) if item.pixels is not None else []])
@@ -128,7 +139,7 @@ def page(items,folder,offset,total,white=False):
             x+=(TW-pw)//2
             y+=(TH-ph)//2
             data[y:y+ph,x:x+pw]=item.pixels
-    return data,json.dumps(dict(schema=SCHEMA,items=records,rotated=items[0].rotated))
+    return data,json.dumps(dict(schema=SCHEMA,layout="a4-portrait",items=records,rotated=items[0].rotated))
 
 
 def save(path,items,*,white=False):
@@ -186,10 +197,15 @@ def reopen(path,folder):
     items=[]
     for description,dimensions,read_page in _pages(path):
         info=json.loads(description or '{}')
-        if (not isinstance(info,dict) or info.get('schema') not in (SCHEMA,LEGACY_SCHEMA) or
-                len(dimensions)!=2 or dimensions[0]>layout(PAGE)[1]
-                or dimensions[1]>layout(PAGE)[0] or not 1<=len(info.get('items',[]))<=PAGE):
+        if not isinstance(info,dict) or info.get('schema') not in (SCHEMA,LEGACY_SCHEMA):
             raise ValueError('Choose an original Camera-BW contact sheet.')
+        legacy='layout' not in info
+        if legacy:
+            valid=len(dimensions)==2 and dimensions[0]<=2686 and dimensions[1]<=3524
+        else:
+            valid=info['layout']=='a4-portrait' and dimensions==A4[::-1]
+        if not valid or not 1<=len(info.get('items',[]))<=(36 if legacy else PAGE):
+            raise ValueError('Invalid contact sheet dimensions or image count.')
         # Version 0.8.1 only recorded the rotation in the suggested filename.
         rotated=info.get('rotated',Path(path).stem.lower().endswith('_contact_sheet_180'))
         if type(rotated) is not bool or (items and items[0].rotated!=rotated):
@@ -205,7 +221,7 @@ def reopen(path,folder):
             ph,pw=shape
             if not (0<ph<=TH and 0<pw<=TW):
                 raise ValueError('Invalid thumbnail dimensions.')
-            x,y=tile(i)
+            x,y=tile(i,legacy)
             x+=(TW-pw)//2
             y+=(TH-ph)//2
             pixels=data[y:y+ph,x:x+pw].copy()

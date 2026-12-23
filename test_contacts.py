@@ -108,3 +108,33 @@ class ContactTests(unittest.TestCase):
                 self.assertEqual(restored.path,path)
                 if ext=='tif':
                     np.testing.assert_array_equal(restored.pixels,pixels)
+
+    def test_portrait_a4_boundaries(self):
+        self.assertEqual([c.page_count(n) for n in (1,28,29,56,57)],[1,1,2,2,3])
+        self.assertEqual(c.tile(27),(1831,2922))
+        source=self.folder/'negative.CR2'
+        source.touch()
+        proof=c.Proof(source,np.zeros((360,540),dtype='uint16'),stamp=c.stamp(source))
+        out=self.folder/'a4.tif'
+        c.save(out,[proof]*29,white=True)
+        with tifffile.TiffFile(out) as tif:
+            self.assertEqual(len(tif.pages),2)
+            for page in tif.pages:
+                self.assertEqual(page.shape,(3508,2480))
+                self.assertEqual(page.tags['XResolution'].value,(300,1))
+            self.assertEqual(tif.pages[1].asarray()[230,110],0)
+            self.assertEqual(tif.pages[1].asarray()[230,690],65535)
+        self.assertEqual(len(c.reopen(out,self.folder)),29)
+
+    def test_legacy_six_column_sheet(self):
+        import json
+        source=self.folder/'old.CR2'
+        source.touch()
+        records=[[source.name,list(c.stamp(source)),[360,540]]]*36
+        data=np.zeros((2686,3524),dtype='uint16')
+        data[2228:2588,2927:3467]=1234
+        out=self.folder/'old.tif'
+        tifffile.imwrite(out,data,metadata=None,description=json.dumps(dict(schema=c.SCHEMA,items=records)))
+        loaded=c.reopen(out,self.folder)
+        self.assertEqual(len(loaded),36)
+        self.assertTrue(np.all(loaded[-1].pixels==1234))

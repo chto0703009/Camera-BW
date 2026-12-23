@@ -1,4 +1,4 @@
-# Camera-BW 0.13.0
+# Camera-BW 0.14.0
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -124,8 +124,8 @@ Click **Contact sheet…** and then **Choose folder…**. The browser lists supp
 
 Use **Previous** and **Next** to browse 12 previews per screen. Double-click a thumbnail to open its source file. You can also click once to select it, then press Return or click **Open for conversion**. The main window reads the original scan with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
 
-In the save dialog, **Background** defaults to **Black**. Choose **White (save ink)** for printing. The background and labels change on every page. The photographs keep their original tones.
+Choose **Print A4…** or press **Command–P** in the contact sheet window. The entire sheet prints on portrait A4 pages in rows of four, up to 28 photos per page. Numbering continues across pages. Select **White print background** to save ink. To keep all pages together, choose **Save as PDF** in the macOS print dialog. For JPEG and TIFF, choose the background in the save dialog. Black is the default.
 
-**Save JPEG…** writes up to 36 previews per file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 36 previews per page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
+**Save JPEG…** writes up to 28 previews per portrait A4 file at quality 95. Additional files use the suffixes _02, _03 and so on. Each JPEG can be reopened separately. **Save TIFF…** writes all processed previews and their filenames to a 16-bit Gray Gamma 2.2 TIFF with up to 28 previews per portrait A4 page. **Open sheet…** reads a previously saved sheet. Select the JPEG or TIFF, then locate its original folder. The app compares filenames, sizes and modification times. Missing or changed originals are marked unavailable. Rebuild the sheet if necessary. Keep an unedited copy of the sheet, since other editors may strip its matching information.
 
 Each positive is a proof for identification. The app uses Bayer samples or HEIF luminance, reduces the full frame to fit 540 × 360 pixels and estimates density endpoints from each image independently. The outer 6% is excluded only from the endpoint estimate. No crop, automatic rotation, straightening or measured FB+F is applied. Perspective correction is applied only in the main window.

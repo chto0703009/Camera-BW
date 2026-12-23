@@ -18,6 +18,51 @@ def image(pixels):
     return A.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data,len(data)))
 
 
+class ContactPrintView(A.NSView):
+    """Render one complete A4 sheet per print page, including a partial last page."""
+    def isFlipped(self):
+        return True
+
+    def knowsPageRange_(self,unused):
+        return True,(1,contacts.page_count(len(self.items)))
+
+    def rectForPage_(self,page):
+        return box(0,(page-1)*self.ph,self.pw,self.ph)
+
+    def drawRect_(self,rect):
+        first=max(0,int(rect.origin.y/self.ph))
+        last=min(contacts.page_count(len(self.items)),int((rect.origin.y+rect.size.height-.001)/self.ph)+1)
+        for i in range(first,last):
+            start=i*contacts.PAGE
+            data,_=contacts.page(self.items[start:start+contacts.PAGE],self.items[0].path.parent.name,
+                                 start,len(self.items),self.white)
+            image(data).drawInRect_fromRect_operation_fraction_respectFlipped_hints_(
+                self.rectForPage_(i+1),A.NSZeroRect,A.NSCompositingOperationCopy,1,True,None)
+
+
+def print_operation(items,white):
+    info=A.NSPrintInfo.sharedPrintInfo().copy()
+    info.setPaperName_("iso-a4")
+    info.setPaperSize_((210*72/25.4,297*72/25.4))
+    info.setOrientation_(A.NSPaperOrientationPortrait)
+    w,h=info.paperSize()
+    area=info.imageablePageBounds()
+    # Fit the complete sheet inside the printer's printable area at a uniform scale.
+    margin=max(18,area.origin.x,area.origin.y,w-area.origin.x-area.size.width,h-area.origin.y-area.size.height)
+    scale=min((w-2*margin)/w,(h-2*margin)/h)
+    pw,ph=w*scale,h*scale
+    info.setLeftMargin_((w-pw)/2)
+    info.setRightMargin_((w-pw)/2)
+    info.setTopMargin_((h-ph)/2)
+    info.setBottomMargin_((h-ph)/2)
+    info.setScalingFactor_(1.0)
+    view=ContactPrintView.alloc().initWithFrame_(box(0,0,pw,ph*contacts.page_count(len(items))))
+    view.items,view.white,view.pw,view.ph=list(items),white,pw,ph
+    op=A.NSPrintOperation.printOperationWithView_printInfo_(view,info)
+    op.setJobTitle_(items[0].path.parent.name+" – Camera-BW")
+    return op
+
+
 class ContactWindow(NSObject):
     @objc.python_method
     def build(self,owner):
@@ -48,13 +93,17 @@ class ContactWindow(NSObject):
             return add(v,x,y,w,24)
         self.folderButton=button("Choose folder…","folder",12,637,190)
         self.restore=button("Open sheet…","restore",204,637,130)
-        self.heading=label("Full-frame positive previews",345,639,242,15,True)
+        self.heading=label("Previews",345,639,112,15,True)
+        self.printButton=button("Print A4…","printSheet",465,637,124)
+        self.printButton.setKeyEquivalent_("p")
+        self.printButton.setKeyEquivalentModifierMask_(A.NSEventModifierFlagCommand)
+        self.printButton.setToolTip_("Print all previews on portrait A4 sheets or save as PDF.")
         self.rotateButton=button("Rotate 180°","rotateAll",589,637,126)
         self.rotateButton.setToolTip_("Turn all previews and carry this orientation into conversion. Click again to undo. Original files stay unchanged.")
         self.stopButton=button("Stop","cancel",715,637,75)
         self.saveButton=button("Save JPEG…","save",790,637,118)
         self.tiffButton=button("Save TIFF…","save",908,637,114)
-        self.saveButton.setToolTip_("Save up to 36 previews per JPEG. Additional pages are numbered.")
+        self.saveButton.setToolTip_("Save up to 28 previews per portrait A4 JPEG. Additional pages are numbered.")
         self.tiles=[]
         for i in range(12):
             x=16+(i%4)*252
@@ -68,7 +117,10 @@ class ContactWindow(NSObject):
             name=label("",x,y-26,244,12)
             name.setAlignment_(A.NSTextAlignmentCenter)
             self.tiles.append((tile,name))
-        self.msg=label("Choose a folder of RAW or HEIF negatives, or open a saved sheet and locate its source folder.",21,57,988,13)
+        self.msg=label("Choose a folder of RAW or HEIF negatives, or open a saved sheet and locate its source folder.",21,57,745,13)
+        self.whitePrint=add(A.NSButton.checkboxWithTitle_target_action_("White print background",None,None),780,57,235,24)
+        self.whitePrint.setAutoresizingMask_(A.NSViewMinXMargin)
+        self.whitePrint.setToolTip_("Use white paper behind the previews to save ink when printing.")
         self.prev=button("Previous","previous",12,14,104)
         self.count=label("",123,16,120,13)
         self.count.setAlignment_(A.NSTextAlignmentCenter)
@@ -82,7 +134,7 @@ class ContactWindow(NSObject):
                 mask=A.NSViewMinYMargin
                 if v==self.heading:
                     mask|=A.NSViewWidthSizable
-                elif x>=589:
+                elif x>=465:
                     mask|=A.NSViewMinXMargin
                 v.setAutoresizingMask_(mask)
         self.msg.setAutoresizingMask_(A.NSViewWidthSizable)
@@ -123,6 +175,7 @@ class ContactWindow(NSObject):
         self.next.setEnabled_((self.page+1)*12<len(self.items))
         self.convert.setEnabled_(self.selected is not None and not self.owner.busy and not self.writing)
         self.saveButton.setEnabled_(idle and any(it and it.pixels is not None for it in self.items))
+        self.printButton.setEnabled_(self.saveButton.isEnabled())
         self.tiffButton.setEnabled_(self.saveButton.isEnabled())
         self.count.setStringValue_(f"Page {self.page+1} of {(len(self.items)+11)//12}" if self.items else "No files")
 
@@ -288,6 +341,15 @@ class ContactWindow(NSObject):
         accessory.addSubview_(menu)
         panel.setAccessoryView_(accessory)
         return menu
+
+    def printSheet_(self,s):
+        if not self.printButton.isEnabled():
+            return
+        try:
+            op=print_operation(self.items,bool(self.whitePrint.state()))
+            op.runOperation()
+        except Exception as error:
+            self.message(str(error))
 
     def save_(self,s):
         panel=A.NSSavePanel.savePanel()
