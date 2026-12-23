@@ -60,3 +60,16 @@ class PerspectiveTests(unittest.TestCase):
             item=contacts.reopen(sheet,root)[0]
             self.assertTrue(item.rotated)
             self.assertEqual(item.path,other)
+
+class CompensationTests(unittest.TestCase):
+    def test_strength(self):
+        x=np.linspace(0,1,65536)
+        y=bw.compensate(x,100)
+        self.assertTrue(np.all(np.diff(y)>=0))
+        self.assertEqual((y[0],y[-1]),(0,1))
+        self.assertAlmostEqual(y[32768],.625,places=2)
+        self.assertIs(bw.compensate(x,0),x)
+        np.testing.assert_allclose(bw.compensate(x,37),.63*x+.37*y)
+        for value in (-1,101):
+            with self.assertRaises(ValueError):
+                bw.compensate(x,value)

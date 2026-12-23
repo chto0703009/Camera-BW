@@ -61,7 +61,7 @@ def prepare():
 
 
 def build():
-    files=[(ROOT/'assets/Camera-BW.icns','assets'),(ROOT/'VERSION','.'),(ROOT/'LICENSE','Notices'),
+    files=[(ROOT/'assets/heif-915.u16be','assets'),(ROOT/'assets/Camera-BW.icns','assets'),(ROOT/'VERSION','.'),(ROOT/'LICENSE','Notices'),
            (ROOT/'third_party/licenses','Notices/third-party')]
     for pkg in ['numpy','pillow','pyobjc-core','pyobjc-framework-Cocoa','tifffile','pyinstaller']:
         dist=distribution(pkg)

@@ -175,6 +175,19 @@ class Window(NSObject):
         self.filmGamma.setToolTip_("Slope of the film density curve. Higher values brighten most midtones.")
         self.gammaReset=field(A.NSButton.buttonWithTitle_target_action_("Reset gamma",self,"resetGamma:"),605,115,A.NSViewMinXMargin)
         self.controls.extend((self.method,self.filmGamma,self.gammaReset))
+        self.compRow=add(A.NSView.alloc().initWithFrame_(box(0,0,720,32)),18,85,720,32)
+        self.compRow.setHidden_(True)
+        row=self.compRow
+        self.compCheck=field(A.NSButton.checkboxWithTitle_target_action_("HEIF compensation",self,"adjust:"),4,180)
+        self.compCheck.setState_(1)
+        self.compCheck.setToolTip_("Apply the tone curve fitted to Valoi 915 after inversion. Clear to compare.")
+        self.compSlider=field(A.NSSlider.sliderWithValue_minValue_maxValue_target_action_(
+            100,0,100,self,"adjust:"),192,460,A.NSViewWidthSizable)
+        self.compSlider.setAccessibilityLabel_("HEIF compensation strength in percent")
+        self.compLabel=field(A.NSTextField.labelWithString_("100%"),658,58,A.NSViewMinXMargin)
+        self.compLabel.setFrame_(box(658,8,58,19))
+        self.compLabel.setAlignment_(A.NSTextAlignmentRight)
+        self.controls.extend((self.compCheck,self.compSlider))
         self.hist.setHidden_(True)
         text("1   Negative and film base",760,654,260,26,16,True)
         self.open=btn("Open scan…","open",752,612,116)
@@ -271,6 +284,8 @@ class Window(NSObject):
         for v in self.controls:
             ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
                    or (self.d is not None and not self.mode))
+            if v in (self.compCheck,self.compSlider):
+                ready=phone and self.d is not None and not self.mode and (v==self.compCheck or bool(self.compCheck.state()))
             if v==self.perspective:
                 ready=phone and not self.mode
             if v==self.method:
@@ -288,6 +303,9 @@ class Window(NSObject):
                 ready=self.mode=="the crop" and self.suggestion is not None
                 v.setHidden_(not ready)
             v.setEnabled_(ready and not self.busy)
+        for label,control in ((self.gammaLabel,self.filmGamma),(self.compLabel,self.compSlider)):
+            label.setEnabled_(control.isEnabled())
+            label.setTextColor_(A.NSColor.labelColor() if control.isEnabled() else A.NSColor.disabledControlTextColor())
         if self.browser is not None:
             self.browser.controls()
 
@@ -337,6 +355,12 @@ class Window(NSObject):
     @objc.python_method
     def loaded(self,c,rotated=False):
         self.c=c
+        phone=getattr(c,"heif",False)
+        self.compRow.setHidden_(not phone)
+        shift=33 if phone else 0
+        self.hist.setFrameOrigin_((18,89+shift))
+        width,height=self.win.contentView().bounds().size
+        self.canvas.setFrame_(box(18,209+shift,width-310,height-307-shift))
         self.scan.setToolTip_(None)
         self.scan.setTextColor_(A.NSColor.labelColor())
         self.scan.setStringValue_("Scan exposure  ·  Select FB+F to check the shutter speed.")
@@ -575,6 +599,12 @@ class Window(NSObject):
         self.status.setStringValue_("Black point reset to FB+F. White point and midtones are unchanged.")
 
     @objc.python_method
+    def compensation(self):
+        if getattr(self.c,"heif",False) and self.compCheck.state():
+            return round(self.compSlider.doubleValue())
+        return 0
+
+    @objc.python_method
     def film_gamma(self):
         return round(self.filmGamma.doubleValue(),2) if self.method.indexOfSelectedItem()==1 else None
 
@@ -583,6 +613,9 @@ class Window(NSObject):
         self.adjust_(self.filmGamma)
 
     def adjust_(self,s):
+        if s in (self.compCheck,self.compSlider):
+            self.compLabel.setStringValue_(f"{round(self.compSlider.doubleValue())}%")
+            self.update()
         if s in (self.method,self.filmGamma):
             self.gammaLabel.setStringValue_(f"Film gamma   {self.filmGamma.doubleValue():.2f}")
             self.update()
@@ -614,7 +647,7 @@ class Window(NSObject):
             black=min(self.black.doubleValue(),limit)
             self.black.setMaxValue_(limit)
             self.black.setDoubleValue_(black)
-            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma())
+            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma(),self.compensation())
             self.blackLabel.setStringValue_(f"Black point    ΔD {black:.3f}")
             self.endlabel.setStringValue_(f"White point    ΔD {e:.3f}")
             self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
@@ -636,7 +669,7 @@ class Window(NSObject):
                 self.pct_white=100*np.count_nonzero(d>=e)/d.size
                 self.last_white=e
             self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {self.pct_black:.2f} %   White {self.pct_white:.2f} %")
-            pixels=bw.render(self.thumbnail,e,p,black,self.film_gamma())
+            pixels=bw.render(self.thumbnail,e,p,black,self.film_gamma(),self.compensation())
             self.canvas.show(Image.fromarray(np.rint(pixels*255).astype('uint8')))
             return
         if not self.mode and self.turns:
@@ -652,13 +685,15 @@ class Window(NSObject):
         p.setAllowedFileTypes_(list(extensions))
         gamma=self.film_gamma()
         suffix="_BW" if gamma is None else f"_BW_linear_{gamma:.2f}"
+        if self.compensation():
+            suffix+=f"_HEIF_{self.compensation()}"
         p.setNameFieldStringValue_(self.c.path.stem+suffix+"."+extensions[0])
         if p.runModal()==A.NSModalResponseOK:
             path=Path(p.URL().path())
             if path.exists():
                 self.status.setStringValue_("This file already exists. Choose a new name.")
                 return
-            args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt,gamma)
+            args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt,gamma,self.compensation())
             self.run(lambda:bw.export(*args),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
 
     def showAbout_(self,sender):
@@ -759,12 +794,22 @@ if __name__=="__main__":
             owner.selected(tuple(map(int,sys.argv[4].split(","))))
         if getattr(owner.c,"heif",False):
             assert owner.ref.isHidden() and not owner.perspective.isHidden()
+            assert not owner.compRow.isHidden() and owner.compensation()==100
+            owner.compSlider.setDoubleValue_(42)
+            owner.adjust_(owner.compSlider)
+            owner.compCheck.performClick_(None)
+            assert owner.compensation()==0 and not owner.compSlider.isEnabled()
+            owner.compCheck.performClick_(None)
+            assert owner.compensation()==42 and owner.compSlider.isEnabled()
+            owner.compSlider.setDoubleValue_(100)
+            owner.adjust_(owner.compSlider)
             corrected=owner.d
             owner.perspective.performClick_(None)
             assert owner.d is owner.uncorrected and owner.d.shape==owner.c.linear.shape
             owner.perspective.performClick_(None)
             assert owner.d is corrected
         else:
+            assert owner.compRow.isHidden() and owner.compensation()==0
             assert owner.d.shape==owner.c.linear.shape
         owner.crop_(None)
         if sys.argv[5]=="auto":
@@ -793,10 +838,11 @@ if __name__=="__main__":
             owner.adjust_(owner.black)
             print(owner.blackLabel.stringValue(),owner.stats.stringValue())
         assert owner.film_gamma() is None and not owner.filmGamma.isEnabled()
+        assert not owner.gammaLabel.isEnabled() and not owner.gammaReset.isEnabled()
         if "--linear" in sys.argv:
             owner.method.selectItemAtIndex_(1)
             owner.adjust_(owner.method)
-            assert owner.film_gamma()==.60 and owner.filmGamma.isEnabled()
+            assert owner.film_gamma()==.60 and owner.filmGamma.isEnabled() and owner.gammaLabel.isEnabled()
             owner.filmGamma.setDoubleValue_(.85)
             owner.adjust_(owner.filmGamma)
             assert owner.film_gamma()==.85
@@ -810,7 +856,7 @@ if __name__=="__main__":
                 out=out.with_name(out.stem+"_8.tif")
             elif fmt=="JPEG":
                 out=out.with_suffix(".jpg")
-            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()),owner.film_gamma())
+            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()),owner.film_gamma(),owner.compensation())
     else:
         owner.win.makeKeyAndOrderFront_(None)
         app.activateIgnoringOtherApps_(True)

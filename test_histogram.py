@@ -23,3 +23,12 @@ class HistogramTest(unittest.TestCase):
                     points=histogram.levels(black,power,white,gamma)
                     np.testing.assert_allclose(bw.render(np.array(points),white,power,black,gamma),[0,.5,1])
                     self.assertAlmostEqual(histogram.exponent(points[1],black,white,gamma),power)
+
+    def test_compensated_handles(self):
+        for strength in (0,25,70,100):
+            for gamma in (None,.6):
+                for power in (.4,1,2.5):
+                    points=histogram.levels(-.05,power,1.3,gamma,strength)
+                    tones=bw.render(np.array(points),1.3,power,-.05,gamma,strength)
+                    np.testing.assert_allclose(tones,[0,.5,1],atol=2/65535)
+                    self.assertAlmostEqual(histogram.exponent(points[1],-.05,1.3,gamma,strength),power)

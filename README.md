@@ -1,4 +1,4 @@
-# Camera-BW 0.12.0
+# Camera-BW 0.13.0
 
 Camera-BW converts black-and-white film negatives to grayscale JPEGs or 8-bit and 16-bit TIFFs on Apple Silicon and Intel Macs running macOS 13 or later. The included LibRaw reader decodes the original RGGB mosaic. Camera-BW subtracts the sensor black level before combining channels.
 
@@ -59,9 +59,9 @@ The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 Δ
 
 ## Inversion method
 
-Use the menu below the histogram to compare **Density** (the default) with **Linear inversion**. Both use the same FB+F, crop, black point and white point. The gray handle moves to show the input density that produces 50% gray.
+Use the menu below the histogram to compare **Density** (the default) with **Linear inversion**. Both use the same FB+F, crop, black point and white point. The gray handle tracks 50% gray. For HEIC and HEIF, **HEIF compensation** starts at 100%. It lifts shadows and midtones after either inversion using a curve fitted to one iPhone 16 Plus negative and its Valoi 915 scan. Adjust the strength from 0 to 100% or clear the checkbox to bypass it without losing the setting. Preview and exports use the same strength. RAW and contact sheets are unaffected.
 
-**Film gamma** controls the assumed slope of the film curve in linear inversion. Adjust it from 0.20 to 1.60. **Reset gamma** returns to 0.60, a starting estimate for the film. **Reset tones** preserves film gamma. The method and gamma stay selected as you open other scans until you quit.
+**Film gamma** is enabled only for **Linear inversion** and sets the assumed slope of the film curve. Adjust it from 0.20 to 1.60. **Reset gamma** returns to 0.60, a starting estimate for the film. **Reset tones** preserves film gamma. The method and gamma stay selected as you open other scans until you quit.
 
 ## RAW processing
 

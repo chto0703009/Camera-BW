@@ -14,6 +14,7 @@ app_info.py
 assets/Camera-BW-source.png
 assets/Camera-BW.icns
 assets/Camera-BW.png
+assets/heif-915.u16be
 build.sh
 build_dmg.sh
 bw.py

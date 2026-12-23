@@ -1,5 +1,10 @@
 # Camera-BW release notes
 
+## 0.13.0
+
+- Adjust HEIF compensation from 0 to 100% or switch it off. The Valoi 915 curve starts at full strength on HEIC and HEIF scans.
+- Film gamma, its value and Reset gamma are dimmed in Density mode.
+
 ## 0.12.0
 
 - Open HEIC and HEIF negatives directly or from contact sheets. Sample the film base in the image.

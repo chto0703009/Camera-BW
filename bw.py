@@ -2,6 +2,7 @@
 """Two-point B&W inversion from the original visible RGGB mosaic."""
 from pathlib import Path
 import math
+from functools import lru_cache
 import numpy as np
 import tifffile
 from camerabw import heif
@@ -228,7 +229,37 @@ MIN_FILM_GAMMA, MAX_FILM_GAMMA = .20, 1.60
 OUTPUT_GAMMA = 2.2
 
 
-def render(d, endpoint, power=1.0, black=0.0, film_gamma=None):
+# Gray Gamma 2.2 output values, fitted to IMG_2074 and Valoi 915.
+# The table holds 65536 big-endian unsigned 16-bit samples from black to white.
+@lru_cache(maxsize=1)
+def _heif_curve():
+    return np.fromfile(Path(__file__).parent/'assets/heif-915.u16be',dtype=">u2").astype(float)/65535
+
+
+def compensate(tones, strength):
+    if not strength:
+        return tones
+    if not 0 <= strength <= 100:
+        raise ValueError("HEIF compensation must be between 0 and 100 percent.")
+    index=np.rint(np.clip(tones,0,1)*65535).astype(np.uint16)
+    return tones+(strength/100)*(_heif_curve()[index]-tones)
+
+
+@lru_cache(maxsize=101)
+def gray_input(strength):
+    """Tone before compensation that will appear as middle gray."""
+    if not strength:
+        return .5
+    x=np.linspace(0,1,65536)
+    return float(np.interp(.5,compensate(x,strength),x))
+
+
+def render(d, endpoint, power=1.0, black=0.0, film_gamma=None, compensation=0):
+    tones=_invert(d,endpoint,power,black,film_gamma)
+    return compensate(tones,compensation)
+
+
+def _invert(d, endpoint, power, black, film_gamma):
     """Map net density between the chosen black and white points."""
     if not black < endpoint or not power > 0:
         raise ValueError("Black point must be below white point and exponent must be positive.")
@@ -247,7 +278,7 @@ def render(d, endpoint, power=1.0, black=0.0, film_gamma=None):
 FORMATS = {"TIFF 16-bit": ("tif","tiff"), "TIFF 8-bit": ("tif","tiff"), "JPEG": ("jpg","jpeg")}
 
 
-def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None):
+def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None, compensation=0):
     path=Path(path)
     if fmt not in FORMATS or path.suffix.lower()[1:] not in FORMATS[fmt]:
         raise ValueError("Choose a filename matching the selected format.")
@@ -255,7 +286,7 @@ def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", 
     view=np.rot90(region(d,rect),turns)
     pixels=np.empty(view.shape,dtype=dtype)
     for y in range(0,len(view),256):
-        tones=render(view[y:y+256],endpoint,power,black,film_gamma)
+        tones=render(view[y:y+256],endpoint,power,black,film_gamma,compensation)
         pixels[y:y+256]=np.rint(tones*np.iinfo(dtype).max)
     profile=GRAY.read_bytes()
     with path.open('xb') as stream:
