@@ -10,7 +10,9 @@ With a compatible RAW scan, Camera-BW measures each Bayer channel separately and
 
 ## Getting started
 
-This guide covers the 0.15.0 source on the main branch. The [0.10.2 installer](https://github.com/chto0703009/Camera-BW/releases/tag/v0.10.2) predates HEIF support, adjustable film gamma and PDF contact sheets. Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 or later.
+[Download Camera-BW 0.15.0 for macOS (Universal DMG)](https://github.com/chto0703009/Camera-BW/releases/download/v0.15.0/Camera-BW-0.15.0-Universal.dmg) · [Release notes and checksum](https://github.com/chto0703009/Camera-BW/releases/tag/v0.15.0)
+
+Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 [PDF guide](docs/Camera-BW-User-Guide.pdf) · [Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
 
