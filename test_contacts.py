@@ -103,28 +103,28 @@ class ContactTests(unittest.TestCase):
                     peak=np.iinfo(page.dtype).max
                     self.assertEqual(page[0,0],peak if white else 0)
                     self.assertTrue(np.ptp(page[:100])>peak*.7)
-                    self.assertTrue(np.ptp(page[-90:])>peak*.7)
+                    self.assertTrue(np.ptp(page[490:560])>peak*.7)
                 restored=c.reopen(out,self.folder)[0]
                 self.assertEqual(restored.path,path)
                 if ext=='tif':
                     np.testing.assert_array_equal(restored.pixels,pixels)
 
     def test_portrait_a4_boundaries(self):
-        self.assertEqual([c.page_count(n) for n in (1,28,29,56,57)],[1,1,2,2,3])
-        self.assertEqual(c.tile(27),(1831,2922))
+        self.assertEqual([c.page_count(n) for n in (1,36,37,72,73)],[1,1,2,2,3])
+        self.assertEqual(c.tile(35),(2107,3488))
         source=self.folder/'negative.CR2'
         source.touch()
         proof=c.Proof(source,np.zeros((360,540),dtype='uint16'),stamp=c.stamp(source))
         out=self.folder/'a4.tif'
-        c.save(out,[proof]*29,white=True)
+        c.save(out,[proof]*37,white=True)
         with tifffile.TiffFile(out) as tif:
             self.assertEqual(len(tif.pages),2)
             for page in tif.pages:
-                self.assertEqual(page.shape,(3508,2480))
-                self.assertEqual(page.tags['XResolution'].value,(300,1))
-            self.assertEqual(tif.pages[1].asarray()[230,110],0)
-            self.assertEqual(tif.pages[1].asarray()[230,690],65535)
-        self.assertEqual(len(c.reopen(out,self.folder)),29)
+                self.assertEqual(page.shape,(3976,2811))
+                self.assertEqual(page.tags['XResolution'].value,(340,1))
+            self.assertEqual(tif.pages[1].asarray()[150,170],0)
+            self.assertEqual(tif.pages[1].asarray()[150,825],65535)
+        self.assertEqual(len(c.reopen(out,self.folder)),37)
 
     def test_legacy_six_column_sheet(self):
         import json

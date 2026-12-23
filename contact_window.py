@@ -103,7 +103,7 @@ class ContactWindow(NSObject):
         self.stopButton=button("Stop","cancel",715,637,75)
         self.saveButton=button("Save JPEG…","save",790,637,118)
         self.tiffButton=button("Save TIFF…","save",908,637,114)
-        self.saveButton.setToolTip_("Save up to 28 previews per portrait A4 JPEG. Additional pages are numbered.")
+        self.saveButton.setToolTip_("Save up to 36 previews per portrait A4 JPEG. Additional pages are numbered.")
         self.tiles=[]
         for i in range(12):
             x=16+(i%4)*252

@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.14.1
+
+- Fit 36 frames on one portrait A4 contact sheet. Printing, JPEG and TIFF use four columns and nine rows. Older 28-frame sheets still open.
+
 ## 0.14.0
 
 - Print contact sheets on portrait A4 with Command–P. Image numbers continue across pages of up to 28 previews. Choose a white print background to save ink.
