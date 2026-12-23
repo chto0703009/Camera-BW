@@ -49,7 +49,7 @@ If detection fails, replace either auto argument with x0,y0,x1,y1 in visible sen
 
 Use an Apple Silicon Mac with Rosetta, Xcode Command Line Tools and Universal 2 Python 3.13.6. Set UNIVERSAL_PYTHON if the executable is outside the standard python.org framework. The build downloads wheels for both architectures and combines the native libraries inside tmp/universal/env. It does not change .venv.
 
-1. Update VERSION, CHANGELOG.md, README.md, INSTALL.txt and docs/Camera-BW-User-Guide.pdf. The guide uses frame 903 (docs/Example-903.png) as its example. Do not add other personal scans. Review MANIFEST.txt when adding files. Only listed files enter the source ZIP.
+1. Update VERSION, CHANGELOG.md, README.md and INSTALL.txt. Then run `.venv/bin/python tools/build_user_guide.py` to rebuild docs/Camera-BW-User-Guide.pdf from the README. The guide uses frame 903 (docs/Example-903.png) as its example. Do not add other personal scans. Review MANIFEST.txt when adding files. Only listed files enter the source ZIP.
 2. Run `./build.sh` for the application alone or `./build_dmg.sh` for a full release. The app is in tmp/universal/dist/Camera-BW.app.
 3. Run `(cd dist && shasum -a 256 -c *.dmg.sha256)`. Open the DMG and check the app and Documentation folder. The app is ad hoc signed. There is no Apple notarization.
 4. Keep release images, private photographs and local reports outside Git.

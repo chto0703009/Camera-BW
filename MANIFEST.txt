@@ -25,6 +25,7 @@ camerabw/heif.py
 contact_window.py
 contacts.py
 docs/Camera-BW-User-Guide.pdf
+docs/Example-903.png
 histogram.py
 main.py
 package_dmg.py
@@ -54,6 +55,7 @@ third_party/licenses/little-cms2/README.md
 tools/bin/camera41_raw_probe_arm64
 tools/bin/camera41_raw_probe_x86_64
 tools/build_raw_probe.sh
+tools/build_user_guide.py
 tools/camera41_raw_probe.cpp
 tools/manage_python_environment.py
 tools/verify_raw_probe_build.py

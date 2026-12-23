@@ -97,6 +97,8 @@ Net density is D = −log10(max(T, 0.000001)), where T is transmission. Clip D t
 
 ## Example 903
 
+[Download the example scan](https://github.com/chto0703009/Camera-BW/releases/download/v0.16.0/Valoi_20261221_903.CR2) (CR2, 73 MB) to try Camera-BW and compare your result with the values below.
+
 The full visible frame is 8736 × 5856 pixels. To keep it, skip cropping or click **Reset** under **Frame**. Contact sheets and screen previews remain downsized. The export uses the full pixel grid inside the crop. Coordinates below are pixels in left, top, right, bottom order with exclusive right and bottom bounds, in the original sensor orientation.
 
 - Suggested FB+F sample [8496, 4272, 8696, 5088]. Scan exposure 1/25 s with 0.754 EV headroom in G2.
