@@ -1,0 +1,39 @@
+name: Publish stable macOS download
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dmg-${{ github.event.release.tag_name || 'latest' }}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Copy the versioned Universal DMG to the stable download name
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=${TAG:-$(gh release view --json tagName -q .tagName)}
+          stable=Camera-BW-Universal.dmg
+          source="Camera-BW-${tag#v}-Universal.dmg"
+          # Some release tools upload assets just after publishing.
+          for attempt in {1..20}; do
+            assets=$(gh release view "$tag" --json assets -q '.assets[].name')
+            if grep -Fxq "$stable" <<< "$assets"; then
+              echo "Stable download already exists."
+              exit 0
+            fi
+            if grep -Fxq "$source" <<< "$assets"; then break; fi
+            sleep 15
+          done
+          gh release download "$tag" --pattern "$source"
+          gh release verify-asset "$tag" "$source"
+          mv "$source" "$stable"
+          gh release upload "$tag" "$stable"
