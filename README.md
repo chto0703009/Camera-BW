@@ -1,5 +1,7 @@
 # Camera-BW 0.16.0
 
+[![Download Camera-BW for macOS](https://img.shields.io/badge/Download%20Camera--BW%20for%20macOS-0969da?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/chto0703009/Camera-BW/releases/download/v0.16.0/Camera-BW-0.16.0-Universal.dmg)
+
 Camera-BW turns camera scans of black-and-white film into positive photographs on macOS. Make a PDF contact sheet for a roll, double-click a frame to open the original scan, and export a grayscale JPEG or 8-bit or 16-bit TIFF.
 
 ## Why Camera-BW?
