@@ -1,5 +1,11 @@
 # Camera-BW release notes
 
+## 0.16.1
+
+- Publish immutable releases with a signed GitHub release attestation and a stable download link.
+- Include first-launch instructions in the disk image.
+- Fix invalid pixel values during RAW flat-field correction on affected Macs.
+
 ## 0.16.0
 
 - Correct uneven light and lens falloff in RAW scans with a flat field. The correction is smooth, separate for each Bayer channel and stays active for the scans you open next.

@@ -62,7 +62,7 @@ def package():
         shutil.copyfile(ROOT/'README.md',docs/'User Guide.txt')
         shutil.copyfile(ROOT/'docs/Camera-BW-User-Guide.pdf',docs/'User Guide.pdf')
         shutil.copyfile(ROOT/'LICENSE',docs/'GPL-3.txt')
-        for name in ['PYTHON_ENVIRONMENT.md','CHANGELOG.md','LICENSE_NOTICE.md']:
+        for name in ['INSTALL.md','PYTHON_ENVIRONMENT.md','CHANGELOG.md','LICENSE_NOTICE.md']:
             shutil.copyfile(ROOT/name,docs/name)
         sources(docs/'Camera-BW-source.zip')
         img=Path(tmp)/target.name

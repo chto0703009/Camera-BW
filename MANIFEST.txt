@@ -1,7 +1,9 @@
 .gitattributes
+.github/workflows/download.yml
 .gitignore
 .python-version
 CHANGELOG.md
+INSTALL.md
 INSTALL.txt
 LICENSE
 LICENSE_NOTICE.md

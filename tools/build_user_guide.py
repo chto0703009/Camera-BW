@@ -50,8 +50,12 @@ def read_sections():
         sections[heading] = text.splitlines()
     # The opening paragraph replaces the installer link, which only suits the web page.
     start = sections['Getting started']
-    first = next(i for i, line in enumerate(start) if line.startswith('[PDF guide]'))
-    sections['Getting started'] = intro.splitlines()[1:]+start[first:]
+    intro_text = [line for line in intro.splitlines()[1:] if not line.startswith('[![')]
+    scans = start.index('### Supported scans')
+    sections['Getting started'] = intro_text + [
+        'Open the DMG and drag Camera-BW into Applications. For first-launch approval, see Install.txt in the disk image.',
+        ''
+    ] + start[scans+1:]
     placed = {name for page in PAGES for name in page[3]} | OMITTED
     if placed != set(sections):
         raise ValueError(f'Update PAGES. README and guide differ: {sorted(placed ^ set(sections))}')

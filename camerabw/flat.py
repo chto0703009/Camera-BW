@@ -103,7 +103,11 @@ def apply(c, flat, same=False):
     for (r, k), grid in zip(POSITIONS, flat.grids):
         plane = view[r::2, k::2]
         rows, cols = (_interpolation(n) for n in plane.shape)
-        out[r::2, k::2] = plane/((rows @ grid.astype(np.float32)) @ cols.T)
+        # Keep the separable interpolation independent of the BLAS matrix
+        # product, which can return invalid float32 values on some Macs.
+        vertical = np.einsum("ij,jk->ik", rows, grid.astype(np.float32))
+        gain = np.einsum("ij,kj->ik", vertical, cols)
+        out[r::2, k::2] = plane / gain
     c.sensor, c.linear, c.flat = source, out[::-1, ::-1] if turned else out, flat
     return known
 

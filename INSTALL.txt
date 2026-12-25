@@ -1,4 +1,4 @@
-Camera-BW 0.16.0
+Camera-BW 0.16.1
 Black & white negative conversion for macOS 13 Ventura or later
 
 Installation
@@ -12,6 +12,11 @@ reader are included. No separate runtime installation is needed.
 
 This build is locally signed (ad hoc). It is not signed with an Apple
 Developer ID or notarized by Apple. macOS may block a downloaded copy.
+
+If blocked, dismiss the alert and open System Settings > Privacy & Security.
+Under Security, find Camera-BW and select Open Anyway. Only continue if
+you trust the download. Stop if macOS reports damage or malware.
+See Documentation/INSTALL.md for all three methods.
 
 The Documentation folder contains the PDF and text guides, license and source code.
 

@@ -1,4 +1,4 @@
-# Camera-BW 0.16.0
+# Camera-BW 0.16.1
 
 [![Download Camera-BW for macOS](https://img.shields.io/badge/Download%20Camera--BW%20for%20macOS-0969da?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/chto0703009/Camera-BW/releases/latest/download/Camera-BW-Universal.dmg)
 
@@ -117,7 +117,7 @@ Net density is D = −log10(max(T, 0.000001)), where T is transmission. Clip D t
 
 ## Example 903
 
-[Download the example scan](https://github.com/chto0703009/Camera-BW/releases/download/v0.16.0/Valoi_20261221_903.CR2) (CR2, 73 MB) to try Camera-BW and compare your result with the values below.
+[Download the example scan](https://github.com/chto0703009/Camera-BW/releases/download/v0.16.1/Valoi_20261221_903.CR2) (CR2, 73 MB) to try Camera-BW and compare your result with the values below.
 
 The full visible frame is 8736 × 5856 pixels. To keep it, skip cropping or click **Reset** under **Frame**. Contact sheets and screen previews remain downsized. The export uses the full pixel grid inside the crop. Coordinates below are pixels in left, top, right, bottom order with exclusive right and bottom bounds, in the original sensor orientation.
 
