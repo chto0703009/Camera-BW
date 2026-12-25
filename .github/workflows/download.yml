@@ -34,6 +34,8 @@ jobs:
             sleep 15
           done
           gh release download "$tag" --pattern "$source"
-          gh release verify-asset "$tag" "$source"
+          expected=$(gh release view "$tag" --json assets | jq -er --arg name "$source" '.assets[] | select(.name == $name) | .digest')
+          actual=$(sha256sum "$source" | cut -d ' ' -f1)
+          [[ "$expected" == "sha256:$actual" ]]
           mv "$source" "$stable"
           gh release upload "$tag" "$stable"
