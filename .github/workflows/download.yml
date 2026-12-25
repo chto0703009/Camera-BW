@@ -1,41 +1,75 @@
-name: Publish stable macOS download
+name: Publish or verify macOS release
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v0.17.0)
+        required: true
+        type: string
+      publish:
+        description: Publish this draft permanently and mark it Latest
+        type: boolean
+        default: false
   release:
     types: [published]
-  workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: dmg-${{ github.event.release.tag_name || 'latest' }}
+  group: dmg-${{ github.event.release.tag_name || inputs.tag }}
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      PUBLISH: ${{ inputs.publish || false }}
     steps:
-      - name: Copy the versioned Universal DMG to the stable download name
+      - name: Check both downloads before locking the release
         shell: bash
         run: |
           set -euo pipefail
-          tag=${TAG:-$(gh release view --json tagName -q .tagName)}
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           stable=Camera-BW-Universal.dmg
-          source="Camera-BW-${tag#v}-Universal.dmg"
-          # Some release tools upload assets just after publishing.
-          for attempt in {1..20}; do
-            assets=$(gh release view "$tag" --json assets -q '.assets[].name')
-            if grep -Fxq "$stable" <<< "$assets"; then
-              echo "Stable download already exists."
-              exit 0
-            fi
-            if grep -Fxq "$source" <<< "$assets"; then break; fi
-            sleep 15
-          done
-          gh release download "$tag" --pattern "$source"
-          expected=$(gh release view "$tag" --json assets | jq -er --arg name "$source" '.assets[] | select(.name == $name) | .digest')
+          source="Camera-BW-${TAG#v}-Universal.dmg"
+          inspect() {
+            gh release view "$TAG" --json tagName,isDraft,isPrerelease,isImmutable,assets
+          }
+          digest() {
+            jq -er --arg n "$1" '.assets[] | select(.name == $n) | .digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$info"
+          }
+          info=$(inspect)
+          expected=$(digest "$source")
+          gh release download "$TAG" --pattern "$source"
           actual=$(sha256sum "$source" | cut -d ' ' -f1)
           [[ "$expected" == "sha256:$actual" ]]
-          mv "$source" "$stable"
-          gh release upload "$tag" "$stable"
+          if jq -e '.isDraft' <<< "$info" >/dev/null; then
+            if ! jq -e --arg n "$stable" 'any(.assets[]; .name == $n)' <<< "$info" >/dev/null; then
+              cp "$source" "$stable"
+              gh release upload "$TAG" "$stable"
+            fi
+            info=$(inspect)
+            [[ "$(digest "$stable")" == "$expected" ]]
+            if [[ "$PUBLISH" != true ]]; then
+              echo "Both downloads verified. Release remains a draft."
+              exit 0
+            fi
+            jq -e '.isDraft and (.isPrerelease | not)' <<< "$info"
+            gh release edit "$TAG" --draft=false --latest
+            info=$(inspect)
+            jq -e '.isImmutable' <<< "$info"
+          fi
+          [[ "$(digest "$stable")" == "$expected" ]]
+          if jq -e '.isImmutable' <<< "$info" >/dev/null; then
+            for attempt in {1..20}; do
+              if gh release verify "$TAG" && gh release verify-asset "$TAG" "$source"; then
+                exit 0
+              fi
+              sleep 10
+            done
+            exit 1
+          fi
+          # Only the existing release predates the new publication policy.
+          [[ "$TAG" == v0.16.0 ]]
+          echo "Legacy release. SHA-256 matches for both filenames."

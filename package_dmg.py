@@ -80,7 +80,12 @@ def package():
     with target.open('rb') as stream:
         digest=hashlib.file_digest(stream,'sha256').hexdigest()
     target.with_suffix('.dmg.sha256').write_text(f'{digest}  {target.name}\n')
-    print(target)
+    stable=release/'Camera-BW-Universal.dmg'
+    with TemporaryDirectory(dir=release) as folder:
+        copy=Path(folder)/stable.name
+        shutil.copyfile(target,copy)
+        copy.replace(stable)
+    print(target,stable,sep='\n')
 
 
 if __name__=='__main__':
