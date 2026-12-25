@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           stable=Camera-BW-Universal.dmg
           source="Camera-BW-${TAG#v}-Universal.dmg"
           inspect() {
@@ -43,14 +43,14 @@ jobs:
           expected=$(digest "$source")
           gh release download "$TAG" --pattern "$source"
           actual=$(sha256sum "$source" | cut -d ' ' -f1)
-          [[ "$expected" == "sha256:$actual" ]]
+          [[ "$expected" == "sha256:$actual" ]] || exit 1
           if jq -e '.isDraft' <<< "$info" >/dev/null; then
             if ! jq -e --arg n "$stable" 'any(.assets[]; .name == $n)' <<< "$info" >/dev/null; then
               cp "$source" "$stable"
               gh release upload "$TAG" "$stable"
             fi
             info=$(inspect)
-            [[ "$(digest "$stable")" == "$expected" ]]
+            [[ "$(digest "$stable")" == "$expected" ]] || exit 1
             if [[ "$PUBLISH" != true ]]; then
               echo "Both downloads verified. Release remains a draft."
               exit 0
@@ -60,7 +60,7 @@ jobs:
             info=$(inspect)
             jq -e '.isImmutable' <<< "$info"
           fi
-          [[ "$(digest "$stable")" == "$expected" ]]
+          [[ "$(digest "$stable")" == "$expected" ]] || exit 1
           if jq -e '.isImmutable' <<< "$info" >/dev/null; then
             for attempt in {1..20}; do
               if gh release verify "$TAG" && gh release verify-asset "$TAG" "$source"; then
@@ -71,5 +71,5 @@ jobs:
             exit 1
           fi
           # Only the existing release predates the new publication policy.
-          [[ "$TAG" == v0.16.0 ]]
+          [[ "$TAG" == v0.16.0 ]] || exit 1
           echo "Legacy release. SHA-256 matches for both filenames."
