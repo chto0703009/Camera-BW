@@ -26,8 +26,13 @@ Only proceed if you trust the download and it is intact. Stop if macOS reports m
 
 - **System Settings (macOS 13 and later)** — Dismiss the alert, go to **System Settings → Privacy & Security → Security**, click **Open Anyway** next to Camera-BW and confirm.
 - **Finder (macOS 13 and 14 only)** — Control-click **Camera-BW** in **Applications**, choose **Open**, then click **Open** again. On macOS 15 or later, use System Settings.
+- **Terminal (advanced)** — First verify the DMG against the release’s SHA-256 checksum. The following command removes the quarantine flag from the installed Camera-BW app and can bypass its first-launch security check. Prefer System Settings when available.
 
-See the [step-by-step installation guide](INSTALL.md) for details.
+```sh
+xattr -d com.apple.quarantine "/Applications/Camera-BW.app"
+```
+
+Open Camera-BW from **Applications**. See the [step-by-step installation guide](INSTALL.md) for details.
 
 ### Supported scans
 
