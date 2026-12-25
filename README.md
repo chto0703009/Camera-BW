@@ -14,9 +14,22 @@ With a compatible RAW scan, Camera-BW measures each Bayer channel separately and
 
 Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
-[PDF guide](docs/Camera-BW-User-Guide.pdf) · [Installation](INSTALL.txt) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
+[PDF guide](docs/Camera-BW-User-Guide.pdf) · [Installation](INSTALL.md) · [Python and builds](PYTHON_ENVIRONMENT.md) · [Changes](CHANGELOG.md) · [License](LICENSE_NOTICE.md)
 
-Open the disk image and drag Camera-BW into Applications. When running from source, follow the Python setup guide. The packaged app includes its runtime.
+Open the DMG, drag **Camera-BW** into **Applications**, eject the DMG, then open the app from **Applications**. The packaged app includes its runtime.
+
+### If macOS blocks Camera-BW on first launch
+
+Camera-BW is signed locally (ad hoc) and has no Apple Developer ID signature or Apple notarization. macOS cannot verify the developer’s identity or confirm that the app passed Apple’s automated malware checks, so it may ask you to approve this copy.
+
+Only proceed if you trust the download and it is intact. Stop if macOS reports malware or damage.
+
+- **System Settings (macOS 13 and later)** — Dismiss the alert, go to **System Settings → Privacy & Security → Security**, click **Open Anyway** next to Camera-BW and confirm.
+- **Finder (macOS 13 and 14 only)** — Control-click **Camera-BW** in **Applications**, choose **Open**, then click **Open** again. On macOS 15 or later, use System Settings.
+
+See the [step-by-step installation guide](INSTALL.md) for details.
+
+### Supported scans
 
 Open HEIC and HEIF negatives or use RAW files such as CR2, CR3, NEF, ARW, DNG, RAF, RW2, ORF and PEF. RAW scans require an RGGB Bayer mosaic. HEIF uses rendered sRGB luminance. Phone processing limits density accuracy and prevents RAW exposure advice.
 
