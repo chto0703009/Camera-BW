@@ -144,6 +144,8 @@ See [Python and builds](PYTHON_ENVIRONMENT.md) for environment recovery, tests a
 
 ## About
 
+Christer Törnkvist developed Camera-BW with assistance from ChatGPT (OpenAI) and Claude (Anthropic).
+
 Christer Törnkvist\
 [Christer@borgasundsfotografiska.se](mailto:Christer@borgasundsfotografiska.se)\
 GNU General Public License v3 (GPL 3). The source headers specify GPL-3.0-or-later.
