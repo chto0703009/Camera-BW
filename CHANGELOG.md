@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.16.2
+
+- Add optional soft clipping for shadows and highlights in both inversion methods. Histogram shading and clipping percentages follow the new limits.
+
 ## 0.16.1
 
 - Publish immutable releases with a signed GitHub release attestation and a stable download link.

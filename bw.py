@@ -264,15 +264,36 @@ def gray_input(strength):
     return float(np.interp(.5,compensate(x,strength),x))
 
 
-def render(d, endpoint, power=1.0, black=0.0, film_gamma=None, compensation=0):
-    tones=_invert(d,endpoint,power,black,film_gamma)
+SOFT_WIDTH = .10  # fraction of the selected density span on either side of each point
+
+
+def clip_limits(black,white,soft=False):
+    margin=SOFT_WIDTH*(white-black) if soft else 0
+    return black-margin,white+margin
+
+
+def soft_fraction(x):
+    """Round both corners of the unit ramp, preserving its central 80%."""
+    # The correction has slope -1/2 at each corner and vanishes to sixth
+    # order at the joins, keeping the toe smooth even at low output powers.
+    r=np.minimum(1,np.abs(np.minimum(x,1-x))/SOFT_WIDTH)
+    lift=(SOFT_WIDTH/8)*(1-r)**6*(1+2*r)
+    return np.clip(x,0,1)+np.where(x<.5,lift,-lift)
+
+
+def render(d, endpoint, power=1.0, black=0.0, film_gamma=None, compensation=0, soft=False):
+    tones=_invert(d,endpoint,power,black,film_gamma,soft)
     return compensate(tones,compensation)
 
 
-def _invert(d, endpoint, power, black, film_gamma):
+def _invert(d, endpoint, power, black, film_gamma, soft=False):
     """Map net density between the chosen black and white points."""
     if not black < endpoint or not power > 0:
         raise ValueError("Black point must be below white point and exponent must be positive.")
+    if soft:
+        fraction=soft_fraction((np.asarray(d,dtype=np.float64)-black)/(endpoint-black))
+        if film_gamma is None:
+            return fraction**power
     if film_gamma is None:
         return np.clip((d-black)/(endpoint-black),0,1)**power
     if not MIN_FILM_GAMMA <= film_gamma <= MAX_FILM_GAMMA:
@@ -280,7 +301,7 @@ def _invert(d, endpoint, power, black, film_gamma):
     # Convert density to relative exposure, then normalize in exposure space.
     # expm1 retains precision for closely spaced black and white points.
     scale=np.log(10)/film_gamma
-    net=np.clip(np.asarray(d,dtype=np.float64),black,endpoint)-black
+    net=fraction*(endpoint-black) if soft else np.clip(np.asarray(d,dtype=np.float64),black,endpoint)-black
     exposure=np.expm1(net*scale)/np.expm1((endpoint-black)*scale)
     return exposure**(power/OUTPUT_GAMMA)
 
@@ -306,7 +327,7 @@ def output_file(path,replace=False):
                 raise
 
 
-def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None, compensation=0, *, replace=False):
+def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", film_gamma=None, compensation=0, *, replace=False, soft=False):
     path=Path(path)
     if fmt not in FORMATS or path.suffix.lower()[1:] not in FORMATS[fmt]:
         raise ValueError("Choose a filename matching the selected format.")
@@ -314,7 +335,7 @@ def export(path, d, rect, endpoint, power, turns, black=0.0, fmt="TIFF 16-bit", 
     view=np.rot90(region(d,rect),turns)
     pixels=np.empty(view.shape,dtype=dtype)
     for y in range(0,len(view),256):
-        tones=render(view[y:y+256],endpoint,power,black,film_gamma,compensation)
+        tones=render(view[y:y+256],endpoint,power,black,film_gamma,compensation,soft)
         pixels[y:y+256]=np.rint(tones*np.iinfo(dtype).max)
     profile=GRAY.read_bytes()
     with output_file(path,replace) as stream:

@@ -221,12 +221,16 @@ class Window(NSObject):
         self.blackReset=btn("Reset black","resetBlack",888,337,124)
         self.blackLabel=text("Black point    ΔD 0.000",760,316,250)
         self.black=slider(292,-.3,.6,0)
-        self.black.setToolTip_("Densities at or below this value become black. Zero uses the measured FB+F.")
+        self.black.setToolTip_("Set the shadow threshold. Soft clipping rounds the transition. Zero uses the measured FB+F.")
         self.powerlabel=text("Midtones",760,262,250)
         self.power=slider(237,.4,2.5,1)
         self.endlabel=text("White point  ·  net density",760,206,250)
         self.end=slider(178,.01,4,1)
-        self.toneReset=btn("Reset tones","resetTones",752,136,260)
+        self.soft=A.NSButton.checkboxWithTitle_target_action_("Soft clipping",self,"adjust:")
+        self.soft.setToolTip_("Ease into black and white over 10% of the density range on each side of both points.")
+        add(self.soft,760,139,126,25)
+        self.controls.append(self.soft)
+        self.toneReset=btn("Reset tones","resetTones",888,136,124)
         self.toneReset.setToolTip_("Restore black to FB+F, midtones to 1.00 and white to the crop estimate.")
         self.stats=text("Grayscale  ·  Gray Gamma 2.2",760,69,250,60,12)
         self.outputFormat=add(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,150,30),False),752,36,150,30)
@@ -763,7 +767,9 @@ class Window(NSObject):
             black=min(self.black.doubleValue(),limit)
             self.black.setMaxValue_(limit)
             self.black.setDoubleValue_(black)
-            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma(),self.compensation())
+            soft=bool(self.soft.state())
+            low,high=bw.clip_limits(black,e,soft)
+            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma(),self.compensation(),soft)
             self.blackLabel.setStringValue_(f"Black point    ΔD {black:.3f}")
             self.endlabel.setStringValue_(f"White point    ΔD {e:.3f}")
             self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
@@ -778,14 +784,14 @@ class Window(NSObject):
                 self.thumbnail=np.rot90(np.asarray(im),self.turns)
                 self.thumbnail_key=key
                 self.last_black=self.last_white=None
-            if self.last_black!=black:
-                self.pct_black=100*np.count_nonzero(d<=black)/d.size
-                self.last_black=black
-            if self.last_white!=e:
-                self.pct_white=100*np.count_nonzero(d>=e)/d.size
-                self.last_white=e
+            if self.last_black!=low:
+                self.pct_black=100*np.count_nonzero(d<=low)/d.size
+                self.last_black=low
+            if self.last_white!=high:
+                self.pct_white=100*np.count_nonzero(d>=high)/d.size
+                self.last_white=high
             self.stats.setStringValue_(f"{w} × {h} px   ·   Gray Gamma 2.2\nBlack {self.pct_black:.2f} %   White {self.pct_white:.2f} %")
-            pixels=bw.render(self.thumbnail,e,p,black,self.film_gamma(),self.compensation())
+            pixels=bw.render(self.thumbnail,e,p,black,self.film_gamma(),self.compensation(),soft)
             self.canvas.show(Image.fromarray(np.rint(pixels*255).astype('uint8')))
             return
         if not self.mode and self.turns:
@@ -801,6 +807,9 @@ class Window(NSObject):
         p.setAllowedFileTypes_(list(extensions))
         gamma=self.film_gamma()
         suffix="_BW" if gamma is None else f"_BW_linear_{gamma:.2f}"
+        soft=bool(self.soft.state())
+        if soft:
+            suffix+="_soft"
         if self.compensation():
             suffix+=f"_HEIF_{self.compensation()}"
         p.setNameFieldStringValue_(self.c.path.stem+suffix+"."+extensions[0])
@@ -808,7 +817,7 @@ class Window(NSObject):
             path=Path(p.URL().path())
             replace=path.exists()
             args=(path,self.d,self.rect,self.end.doubleValue(),self.power.doubleValue(),self.turns,self.black.doubleValue(),fmt,gamma,self.compensation())
-            self.run(lambda:bw.export(*args,replace=replace),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
+            self.run(lambda:bw.export(*args,replace=replace,soft=soft),lambda _:self.status.setStringValue_(f"Saved  ·  {path}"))
 
     def showAbout_(self,sender):
         credits=A.NSAttributedString.alloc().initWithString_(
@@ -957,6 +966,9 @@ if __name__=="__main__":
         assert np.array_equal(base,owner.f)
         print(owner.scan.stringValue(),owner.headroom.stringValue())
         print(owner.info.stringValue(),owner.stats.stringValue())
+        if "--soft" in sys.argv:
+            owner.soft.performClick_(None)
+            assert owner.soft.state()
         if "--black" in sys.argv:
             owner.black.setDoubleValue_(float(sys.argv[sys.argv.index("--black")+1]))
             owner.adjust_(owner.black)
@@ -980,7 +992,7 @@ if __name__=="__main__":
                 out=out.with_name(out.stem+"_8.tif")
             elif fmt=="JPEG":
                 out=out.with_suffix(".jpg")
-            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()),owner.film_gamma(),owner.compensation())
+            bw.export(out,owner.d,owner.rect,owner.end.doubleValue(),owner.power.doubleValue(),owner.turns,owner.black.doubleValue(),str(owner.outputFormat.titleOfSelectedItem()),owner.film_gamma(),owner.compensation(),soft=bool(owner.soft.state()))
     else:
         owner.win.makeKeyAndOrderFront_(None)
         app.activateIgnoringOtherApps_(True)

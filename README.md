@@ -1,4 +1,4 @@
-# Camera-BW 0.16.1
+# Camera-BW 0.16.2
 
 [![Download Camera-BW for macOS](https://img.shields.io/badge/Download%20Camera--BW%20for%20macOS-0969da?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/chto0703009/Camera-BW/releases/latest/download/Camera-BW-Universal.dmg)
 
@@ -97,9 +97,11 @@ The histogram shows the current crop before tonal adjustments. Counts use a squa
 
 ## Black and white points
 
-**Black point** starts at ΔD 0.000 for each RAW, using FB+F as the reference. Move left to lift shadows or right to deepen blacks. The Black percentage shows the fraction of the crop at or below this threshold. **Reset black** returns to zero and preserves the white point and midtone exponent.
+**Black point** starts at ΔD 0.000 for each RAW, using FB+F as the reference. Move left to lift shadows or right to deepen blacks. Black and White show the percentages clipped to each limit. **Reset black** returns to zero and preserves the white point and midtone exponent.
 
 The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 ΔD below white. Lowering white can therefore lower black. The unadjusted white point uses the 99.9th percentile of 4 × 4 block medians, ignoring the outer 5% on each side.
+
+**Soft clipping** (off by default) rounds the transition to black and white in both methods. It retains detail just beyond each point and leaves the middle 80% of the density range unchanged. Histogram shading follows the new clipping limits.
 
 ## Inversion method
 

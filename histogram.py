@@ -8,7 +8,18 @@ import objc
 from Foundation import NSMakeRect as box
 
 
-def levels(black,power,white,film_gamma=None,compensation=0):
+def levels(black,power,white,film_gamma=None,compensation=0,soft=False):
+    if soft:
+        # Locate 50% gray even when it falls in a rounded shoulder.
+        lo,hi=bw.clip_limits(black,white,True)
+        target=bw.gray_input(compensation)
+        for _ in range(40):
+            mid=(lo+hi)/2
+            if bw.render(mid,white,power,black,film_gamma,soft=True)<target:
+                lo=mid
+            else:
+                hi=mid
+        return black,(lo+hi)/2,white
     target=bw.gray_input(compensation)
     if film_gamma is None:
         return black,black+(white-black)*target**(1/power),white
@@ -17,8 +28,8 @@ def levels(black,power,white,film_gamma=None,compensation=0):
     return black,black+mid,white
 
 
-def exponent(value,black,white,film_gamma=None,compensation=0):
-    fraction=float(bw.render(value,white,1,black,film_gamma))
+def exponent(value,black,white,film_gamma=None,compensation=0,soft=False):
+    fraction=float(bw.render(value,white,1,black,film_gamma,soft=soft))
     target=bw.gray_input(compensation)
     fraction=min(target**(1/2.5),max(target**(1/.4),fraction))
     return math.log(target)/math.log(fraction)
@@ -43,8 +54,9 @@ class BWHistogram(A.NSView):
         self.setAccessibilityLabel_("Net density histogram")
 
     @objc.python_method
-    def refresh(self,data,rect,black,power,white,film_gamma=None,compensation=0):
-        self.points=levels(black,power,white,film_gamma,compensation)
+    def refresh(self,data,rect,black,power,white,film_gamma=None,compensation=0,soft=False):
+        self.points=levels(black,power,white,film_gamma,compensation,soft)
+        self.limits=bw.clip_limits(black,white,soft)
         if self.source is not data or self.rect!=rect or (self.drag is None and white>=self.high):
             self.source,self.rect=data,rect
             self.low,self.high,self.bars=histogram_data(data,rect,white)
@@ -77,9 +89,10 @@ class BWHistogram(A.NSView):
         gray(.78).setFill()
         path.fill()
         xs=self.positions()
+        left,right=np.clip((np.asarray(self.limits)-self.low)*width/(self.high-self.low),0,width)
         A.NSColor.colorWithWhite_alpha_(0,.48).setFill()
-        A.NSRectFillUsingOperation(box(10,26,xs[0]-10,77),A.NSCompositingOperationSourceOver)
-        A.NSRectFillUsingOperation(box(xs[2],26,width+10-xs[2],77),A.NSCompositingOperationSourceOver)
+        A.NSRectFillUsingOperation(box(10,26,left,77),A.NSCompositingOperationSourceOver)
+        A.NSRectFillUsingOperation(box(10+right,26,width-right,77),A.NSCompositingOperationSourceOver)
         ramp=A.NSGradient.alloc().initWithStartingColor_endingColor_(gray(0),gray(1))
         ramp.drawInRect_angle_(box(10,17,width,8),0)
         for i,x in enumerate(xs):
@@ -120,7 +133,7 @@ class BWHistogram(A.NSView):
         v=self.low+(self.high-self.low)*min(1,max(0,(x-10)/(self.bounds().size.width-20)))
         control=(w.black,w.power,w.end)[self.drag]
         if self.drag==1:
-            v=exponent(v,w.black.doubleValue(),w.end.doubleValue(),w.film_gamma(),w.compensation())
+            v=exponent(v,w.black.doubleValue(),w.end.doubleValue(),w.film_gamma(),w.compensation(),bool(w.soft.state()))
         elif self.drag==2:
             v=max(w.black.doubleValue()+.001,v)
         control.setDoubleValue_(min(control.maxValue(),max(control.minValue(),v)))
