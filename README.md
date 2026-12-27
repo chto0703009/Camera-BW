@@ -144,7 +144,7 @@ See [Python and builds](PYTHON_ENVIRONMENT.md) for environment recovery, tests a
 
 ## About
 
-Christer Törnkvist developed Camera-BW with assistance from ChatGPT (OpenAI) and Claude (Anthropic).
+Christer Törnkvist developed Camera-BW. ChatGPT (OpenAI) provided most of the AI assistance, with additional support from Claude (Anthropic).
 
 Christer Törnkvist\
 [Christer@borgasundsfotografiska.se](mailto:Christer@borgasundsfotografiska.se)\
