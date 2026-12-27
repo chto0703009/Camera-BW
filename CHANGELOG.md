@@ -1,5 +1,9 @@
 # Camera-BW release notes
 
+## 0.16.3
+
+- Switch between interactive Density and rendered Output histograms without changing the inversion method.
+
 ## 0.16.2
 
 - Add optional soft clipping for shadows and highlights in both inversion methods. Histogram shading and clipping percentages follow the new limits.

@@ -156,6 +156,14 @@ class Window(NSObject):
         self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,720,44)
         self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,89,720,108)
         self.hist.configure(self)
+        self.histMode=add(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,174,30),False),564,17,174,30)
+        self.histMode.addItemsWithTitles_(["Histogram · Density","Histogram · Output"])
+        self.histMode.setAccessibilityLabel_("Histogram mode")
+        self.histMode.setToolTip_("Show net film density or rendered output. This does not change inversion or export.")
+        self.histMode.setTarget_(self)
+        self.histMode.setAction_("adjust:")
+        self.histMode.setHidden_(True)
+        self.controls.append(self.histMode)
         row=add(A.NSView.alloc().initWithFrame_(box(0,0,720,34)),18,50,720,34)
         def field(view,x,width,mask=0):
             view.setFrame_(box(x,2,width,30))
@@ -244,6 +252,8 @@ class Window(NSObject):
             if x>=752:
                 # Keep related controls together, with extra space between groups.
                 self.sidebar.append((view,x,y))
+            elif view==self.histMode:
+                view.setAutoresizingMask_(A.NSViewMinXMargin)
             elif view==self.canvas:
                 view.setAutoresizingMask_(A.NSViewWidthSizable|A.NSViewHeightSizable)
             elif view==self.hint:
@@ -749,7 +759,12 @@ class Window(NSObject):
     def preview(self):
         scale=self.win.backingScaleFactor()
         target=tuple(max(1,round(v*scale)) for v in self.canvas.bounds().size)
-        self.hist.setHidden_(bool(self.mode) or self.d is None)
+        hidden=bool(self.mode) or self.d is None
+        self.hist.setHidden_(hidden)
+        self.histMode.setHidden_(hidden)
+        self.status.setFrameSize_((self.hist.frame().size.width-(0 if hidden else 180),44))
+        if hidden:
+            self.hist.cancelOutput()
         if self.d is None:
             self.hist.source=None
         if self.mode:
@@ -769,7 +784,7 @@ class Window(NSObject):
             self.black.setDoubleValue_(black)
             soft=bool(self.soft.state())
             low,high=bw.clip_limits(black,e,soft)
-            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma(),self.compensation(),soft)
+            self.hist.refresh(self.d,self.rect,black,p,e,self.film_gamma(),self.compensation(),soft,self.histMode.indexOfSelectedItem()==1)
             self.blackLabel.setStringValue_(f"Black point    ΔD {black:.3f}")
             self.endlabel.setStringValue_(f"White point    ΔD {e:.3f}")
             self.powerlabel.setStringValue_(f"Midtone exponent    {p:.2f}")
@@ -984,6 +999,20 @@ if __name__=="__main__":
             assert owner.film_gamma()==.85
             owner.gammaReset.performClick_(None)
             assert owner.film_gamma()==.60
+        if "--output-hist" in sys.argv:
+            import time
+            owner.histMode.selectItemAtIndex_(1)
+            owner.adjust_(owner.histMode)
+            deadline=time.monotonic()+60
+            while owner.hist.job is not None:
+                if time.monotonic()>deadline:
+                    raise RuntimeError("Output histogram timed out")
+                A.NSRunLoop.currentRunLoop().runUntilDate_(A.NSDate.dateWithTimeIntervalSinceNow_(.01))
+            assert owner.hist.counts.sum()==bw.region(owner.d,owner.rect).size
+            np.save(Path(sys.argv[3]).with_suffix(".npy"),owner.hist.counts)
+            owner.histMode.selectItemAtIndex_(0)
+            owner.adjust_(owner.histMode)
+            assert not owner.hist.output and owner.hist.counts is None
         assert owner.outputFormat.titleOfSelectedItem()=="TIFF 16-bit"
         for fmt in (bw.FORMATS if "--formats" in sys.argv else ["TIFF 16-bit"]):
             owner.outputFormat.selectItemWithTitle_(fmt)

@@ -54,3 +54,26 @@ class HistogramTest(unittest.TestCase):
         for point in (-.1,0,.1,.9,1,1.1):
             slopes=np.diff(bw.soft_fraction(point+np.array([-1,0,1])*1e-7))/1e-7
             self.assertAlmostEqual(*slopes,delta=1e-5)
+
+    def test_output_matches_export(self):
+        import tempfile
+        from pathlib import Path
+        import tifffile
+        data=np.random.default_rng(42).uniform(-.3,1.9,(301,105)).astype('f')
+        rect=(5,4,91,299)
+        with tempfile.TemporaryDirectory() as folder:
+            for i,(gamma,strength,soft) in enumerate([(None,0,False),(.6,0,True),(.85,67,True),(None,100,False)]):
+                tones=(1.27,.79,.05,gamma,strength,soft)
+                counts=histogram.output_counts(bw.region(data,rect),tones)
+                path=Path(folder)/f"{i}.tif"
+                bw.export(path,data,rect,1.27,.79,1,.05,film_gamma=gamma,compensation=strength,soft=soft)
+                ref=np.histogram(tifffile.imread(path),bins=256,range=(0,65536))[0]
+                np.testing.assert_array_equal(counts,ref)
+
+    def test_output_bins_and_cancellation(self):
+        from threading import Event
+        data=np.arange(65536,dtype=float).reshape(256,256)/65535
+        np.testing.assert_array_equal(histogram.output_counts(data,(1,)),np.full(256,256))
+        cancel=Event()
+        cancel.set()
+        self.assertIsNone(histogram.output_counts(data,(1,),cancel))

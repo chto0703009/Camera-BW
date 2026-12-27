@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Interactive input levels in net film density."""
+"""Interactive density levels and a linear histogram of rendered output."""
+from threading import Event, Thread
+from PyObjCTools import AppHelper
 import math
 import bw
 import numpy as np
@@ -45,16 +47,73 @@ def histogram_data(data,rect,white):
     return low,high,np.sqrt(counts/max(1,counts.max()))
 
 
+def output_counts(crop,tones,cancel=None):
+    """Count the high byte of each rounded 16-bit pixel, as in TIFF export."""
+    counts=np.zeros(256,dtype=np.int64)
+    for y in range(0,len(crop),128):
+        if cancel is not None and cancel.is_set():
+            return None
+        values=bw.render(crop[y:y+128],*tones)
+        codes=np.rint(values*65535).astype(np.uint16)
+        counts+=np.bincount((codes>>8).ravel(),minlength=256)
+    return counts
+
+
 class BWHistogram(A.NSView):
     @objc.python_method
     def configure(self,owner):
         self.owner=owner
         self.source=self.drag=self.bars=None
-        self.setToolTip_("Drag the black, gray or white handle to set shadows, midtones or highlights. Double-click gray to reset the exponent to 1.")
+        self.output=False
+        self.job=self.output_key=self.counts=None
+        self.density_tip="Drag the black, gray or white handle to set shadows, midtones or highlights. Double-click gray to reset the exponent to 1."
+        self.setToolTip_(self.density_tip)
         self.setAccessibilityLabel_("Net density histogram")
 
     @objc.python_method
-    def refresh(self,data,rect,black,power,white,film_gamma=None,compensation=0,soft=False):
+    def cancelOutput(self):
+        if self.job is not None:
+            self.job.set()
+        self.job=self.output_key=self.counts=None
+
+    @objc.python_method
+    def updateOutput(self,crop,key,tones):
+        if self.output_key==key:
+            return
+        self.cancelOutput()
+        self.output_key=key
+        step=max(1,int(np.sqrt(crop.size/150000)))
+        self.counts=output_counts(crop[::step,::step],tones)
+        if step==1:
+            return
+        # While dragging, display sampled pixels. Replace with exact counts
+        # once the controls settle. Discard outdated results on the UI thread.
+        job=self.job=Event()
+        def finish(counts):
+            if self.job is job:
+                self.counts=counts
+                self.job=None
+                self.setNeedsDisplay_(True)
+        def work():
+            if not job.wait(.15):
+                counts=output_counts(crop,tones,job)
+                if counts is not None:
+                    AppHelper.callAfter(finish,counts)
+        Thread(target=work,daemon=True).start()
+
+    @objc.python_method
+    def refresh(self,data,rect,black,power,white,film_gamma=None,compensation=0,soft=False,output=False):
+        if self.output!=output:
+            self.output=output
+            self.drag=None
+            self.setToolTip_("Rendered grayscale values, 0 to 255. Adjust tones using the sliders." if output else self.density_tip)
+            self.setAccessibilityLabel_("Output histogram" if output else "Net density histogram")
+        if output:
+            tones=(white,power,black,film_gamma,compensation,soft)
+            self.updateOutput(bw.region(data,rect),(id(data),tuple(rect),tones),tones)
+            self.setNeedsDisplay_(True)
+            return
+        self.cancelOutput()
         self.points=levels(black,power,white,film_gamma,compensation,soft)
         self.limits=bw.clip_limits(black,white,soft)
         if self.source is not data or self.rect!=rect or (self.drag is None and white>=self.high):
@@ -72,7 +131,13 @@ class BWHistogram(A.NSView):
             return A.NSColor.colorWithWhite_alpha_(v,1)
         gray(.11).setFill()
         A.NSRectFill(self.bounds())
-        if self.bars is None:
+        if self.output:
+            if self.counts is None:
+                return
+            bars=self.counts/max(1,self.counts.max())
+        else:
+            bars=self.bars
+        if bars is None:
             return
         gray(.22).setFill()
         width=self.bounds().size.width-20
@@ -82,12 +147,26 @@ class BWHistogram(A.NSView):
             A.NSRectFill(box(10,y,width,1))
         path=A.NSBezierPath.bezierPath()
         path.moveToPoint_((10,26))
-        for i,v in enumerate(self.bars):
-            path.lineToPoint_((10+(i+.5)*width/len(self.bars),26+75*float(v)))
+        for i,v in enumerate(bars):
+            y=26+75*float(v)
+            if self.output:
+                path.lineToPoint_((10+i*width/256,y))
+                path.lineToPoint_((10+(i+1)*width/256,y))
+            else:
+                path.lineToPoint_((10+(i+.5)*width/len(bars),y))
         path.lineToPoint_((width+10,26))
         path.closePath()
         gray(.78).setFill()
         path.fill()
+        if self.output:
+            attrs={A.NSFontAttributeName:A.NSFont.systemFontOfSize_(10),A.NSForegroundColorAttributeName:gray(.86)}
+            for i,label in enumerate(("0","64","128","192","255")):
+                text=A.NSString.stringWithString_(label)
+                x=10+i*width/4-text.sizeWithAttributes_(attrs).width/2
+                text.drawAtPoint_withAttributes_((x,1),attrs)
+            if self.job is not None:
+                A.NSString.stringWithString_("Sampling…").drawAtPoint_withAttributes_((18,89),attrs)
+            return
         xs=self.positions()
         left,right=np.clip((np.asarray(self.limits)-self.low)*width/(self.high-self.low),0,width)
         A.NSColor.colorWithWhite_alpha_(0,.48).setFill()
@@ -112,7 +191,7 @@ class BWHistogram(A.NSView):
             mark.stroke()
 
     def mouseDown_(self,event):
-        if self.owner.busy or self.owner.mode or self.bars is None:
+        if self.output or self.owner.busy or self.owner.mode or self.bars is None:
             return
         x=self.convertPoint_fromView_(event.locationInWindow(),None).x
         xs=self.positions()
@@ -140,6 +219,8 @@ class BWHistogram(A.NSView):
         w.adjust_(control)
 
     def mouseUp_(self,event):
+        if self.output:
+            return
         self.drag=None
         if self.points[2]>=self.high:
             self.owner.preview()

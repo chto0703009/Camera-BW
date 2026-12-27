@@ -1,4 +1,4 @@
-# Camera-BW 0.16.2
+# Camera-BW 0.16.3
 
 [![Download Camera-BW for macOS](https://img.shields.io/badge/Download%20Camera--BW%20for%20macOS-0969da?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/chto0703009/Camera-BW/releases/latest/download/Camera-BW-Universal.dmg)
 
@@ -93,7 +93,9 @@ If only three edges are visible, the app leaves a small margin on the fourth sid
 
 After selecting FB+F, drag the handles below the preview. Black sets the shadow cutoff, white sets the highlight cutoff, and gray selects the density rendered as 50% gray. Drag gray left to brighten midtones or right to darken them. Double-click gray to reset the exponent to 1. The sidebar follows the histogram from left to right. **Black point** is at the top, **Midtone exponent** in the middle and **White point** at the bottom. The sliders and handles stay synchronized.
 
-The histogram shows the current crop before tonal adjustments. Counts use a square-root scale to reveal smaller peaks. Values beyond the displayed range are grouped at the ends. Shaded areas show clipped tones.
+**Histogram · Density** (default) shows the crop before tone adjustments. Heights use a square-root scale. Shading shows clipping. Values outside the range collect at the ends.
+
+**Histogram · Output** shows the rendered positive on a 0–255 scale with linear counts. Use the sliders to adjust tones. A sampled preview updates while dragging, followed by full counts from the 16-bit result before file encoding. Switching histograms leaves the image unchanged.
 
 ## Black and white points
 

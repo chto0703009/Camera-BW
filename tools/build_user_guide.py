@@ -31,7 +31,7 @@ PAGES = [
     ('GETTING STARTED', 10, 10, ('Getting started', 'Resize and full screen', 'Quick start')),
     ('FILM BASE AND FRAMING', 10.8, 10, ('Suggested film base plus fog', 'Straightening and cropping')),
     ('FLAT FIELD', 11.5, 10, ('Flat field',)),
-    ('TONES AND DENSITY', 10.2, 10, ('Interactive histogram', 'Black and white points', 'Inversion method')),
+    ('TONES AND DENSITY', 9.9, 7, ('Interactive histogram', 'Black and white points', 'Inversion method')),
     ('FULL RESOLUTION', 11.5, 15, ('RAW processing', 'Example 903')),
     ('DEVELOPMENT AND DISTRIBUTION', 11.5, 15, ('Development', 'About', 'Universal disk image')),
     ('SCAN EXPOSURE', 12, 15, ('Scan exposure check',)),
