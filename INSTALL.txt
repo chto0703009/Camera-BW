@@ -1,7 +1,9 @@
-Camera-BW 0.16.3
+Camera-BW 0.2.0
 Black & white negative conversion for macOS 13 Ventura or later
 
 Installation
+
+Version 0.2.0 follows 0.16.3 despite the lower version number.
 
 1. Quit any open copy of Camera-BW.
 2. Drag Camera-BW to the Applications folder in this window.

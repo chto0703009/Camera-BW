@@ -126,7 +126,10 @@ class ContactWindow(NSObject):
         self.count=label("",123,16,120,13)
         self.count.setAlignment_(A.NSTextAlignmentCenter)
         self.next=button("Next","next",250,14,90)
-        self.choice=label("Double-click a preview to open its original file.",357,16,448,13,True)
+        self.choice=label("Double-click a preview to open its original file.",357,16,318,13,True)
+        self.applyButton=button("Apply Auto","applyAuto",681,14,126)
+        self.applyButton.setToolTip_("Recalculate all previews from unchanged originals. Save PDF to keep the result.")
+        self.applyButton.setAutoresizingMask_(A.NSViewMinXMargin)
         self.convert=button("Open for conversion","convert",809,14,213)
         self.convert.setKeyEquivalent_("\r")
         for v in self.win.contentView().subviews():
@@ -177,6 +180,7 @@ class ContactWindow(NSObject):
         self.convert.setEnabled_(self.selected is not None and not self.owner.busy and not self.writing)
         self.saveButton.setEnabled_(idle and any(it and it.pixels is not None for it in self.items))
         self.printButton.setEnabled_(self.saveButton.isEnabled())
+        self.applyButton.setEnabled_(self.saveButton.isEnabled())
         self.count.setStringValue_(f"Page {self.page+1} of {(len(self.items)+11)//12}" if self.items else "No files")
 
     @objc.python_method
@@ -195,7 +199,7 @@ class ContactWindow(NSObject):
             tile.setImage_(image(item.pixels) if valid else None)
             tile.setTitle_("" if valid else ("Unavailable" if item else "Loading…"))
             tile.setToolTip_((item.error or item.path.name) if item else None)
-            label.setStringValue_(f"{n+1:02}    {item.path.name}" if item else f"{n+1:02}")
+            label.setStringValue_(f"{n+1:02}    {item.caption}" if item else f"{n+1:02}")
             label.setTextColor_(A.NSColor.controlAccentColor() if n==self.selected else A.NSColor.labelColor())
             tile.setState_(int(n==self.selected))
         self.choice.setStringValue_(self.items[self.selected].path.name if self.selected is not None
@@ -273,18 +277,50 @@ class ContactWindow(NSObject):
         self.items=[None]*len(paths)
         self.selected=None
         self.page=0
-        self.loading=True
         self.heading.setStringValue_(f"{folder.name}   ·   {len(paths)} image files")
-        self.message("Building full-frame previews…")
+        self.buildPreviews(paths)
+
+    def applyAuto_(self,s):
+        if self.loading or self.writing or not self.items:
+            return
+        self.stop.clear()
+        self.buildPreviews([item.path for item in self.items],tuple(self.items))
+
+    @objc.python_method
+    def buildPreviews(self,paths,previous=None):
+        self.loading=True
+        self.message("Building previews…")
         self.refresh()
+        # Snapshot the controls on the main thread once per sheet.
+        w=self.owner
+        settings=dict(auto_frame=bool(w.autoFrame.state()),perspective=bool(w.perspective.state()),
+                      straighten=bool(w.level.state()),soft=bool(w.soft.state()),
+                      compensation=round(w.compSlider.doubleValue()) if w.compCheck.state() else 0)
         def work():
+            skipped=0
             for n,path in enumerate(paths):
                 if self.stop.is_set():
                     break
-                item=contacts.proof(path)
+                if previous and previous[n].pixels is None:
+                    skipped+=1
+                    continue
+                item=contacts.proof(path,**settings)
+                if previous and (item.pixels is None or item.stamp!=previous[n].stamp):
+                    skipped+=1
+                    continue
                 AppHelper.callAfter(self.received,n,item)
-            AppHelper.callAfter(self.finished)
+            if previous:
+                AppHelper.callAfter(self.autoFinished,skipped)
+            else:
+                AppHelper.callAfter(self.finished)
         Thread(target=work,daemon=True).start()
+
+    @objc.python_method
+    def autoFinished(self,skipped):
+        self.loading=False
+        self.refresh()
+        note="Stopped. Remaining previews unchanged." if self.stop.is_set() else "Auto applied."
+        self.message(f"{note} {skipped} skipped. Save PDF to keep updated previews.")
 
     @objc.python_method
     def received(self,n,item):

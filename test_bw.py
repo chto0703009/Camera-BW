@@ -64,6 +64,36 @@ class Inversion(unittest.TestCase):
             self.assertTrue(np.all(a[::2]<2))
             self.assertTrue(np.all(a[1::2]>39000))
 
+    def test_adaptive_highlights(self):
+        samples=np.linspace(.1,.7,10000)
+        normal=np.percentile(samples,99.9)
+        self.assertAlmostEqual(bw.adaptive_white(samples),normal)
+        samples[-50:]=1.7
+        white=bw.adaptive_white(samples)
+        self.assertGreaterEqual(white,np.percentile(samples,99))
+        self.assertLess(white,1.)
+        samples[-500:]=1.7
+        self.assertAlmostEqual(bw.adaptive_white(samples),1.7)
+
+    def test_compensated_midtones(self):
+        for white in (.662,.805):
+            self.assertEqual(bw.auto_midtones(.323,white,soft=True,compensation=100),1.25)
+        levels=[bw.auto_midtones(.323,.805,compensation=k) for k in (0,50,100)]
+        self.assertTrue(levels[0]<levels[1]<levels[2])
+        self.assertEqual(bw.auto_midtones(.1,1,compensation=100),bw.auto_midtones(.1,1))
+
+    def test_auto_midtones(self):
+        self.assertEqual(bw.auto_midtones(.5,1),1)
+        self.assertEqual(bw.auto_midtones(.01,1),.93)
+        self.assertEqual(bw.auto_midtones(.99,1),1.35)
+        self.assertEqual(bw.auto_midtones(None,1),1)
+        for gamma in (None,.6):
+            power=bw.auto_midtones(.43,.9,.03,gamma,True)
+            before=bw.render(.43,.9,1,.03,gamma,soft=True)
+            after=bw.render(.43,.9,power,.03,gamma,soft=True)
+            self.assertGreater(after,before)
+            self.assertLess(after,.5)
+
     def test_estimated_white(self):
         d=np.full((100,100),1.0,dtype=np.float32)
         d[:50]=.5

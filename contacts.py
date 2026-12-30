@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Full-frame RAW proofs and grayscale PDF contact sheets."""
+"""RAW and HEIF proofs and grayscale PDF contact sheets."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import json
@@ -30,6 +30,11 @@ class Proof:
     error: str=''
     stamp: tuple=()
     rotated: bool=False
+    plain: bool=False
+
+    @property
+    def caption(self):
+        return ("No auto · " if self.plain else "")+self.path.name
 
 
 def rotate_proof(item):
@@ -52,7 +57,54 @@ def stamp(path):
     return (stat.st_size,stat.st_mtime_ns)
 
 
-def preview(c):
+def phone_preview(c,perspective,straighten,soft,compensation):
+    """Use the suggested film base for this proof only."""
+    cells,_=bw.suggest_base(c)
+    if cells is None:
+        return None
+    d=bw.density(bw.transmission(c,bw.base(c,cells)))
+    if perspective:
+        corrected=heif.rectify(d)
+        if corrected is not None:
+            d=corrected
+    angle=bw.frame_angle(d) if straighten else 0
+    d=bw.straighten(d,angle)
+    rect=bw.suggest_crop(d,angle)
+    if rect is None:
+        return None
+    end,median=bw.estimate_tones(d,rect)
+    power=bw.auto_midtones(median,end,soft=soft,compensation=compensation)
+    im=Image.fromarray(bw.region(d,rect))
+    im.thumbnail((TW,TH),Image.Resampling.BOX)
+    pixels=bw.render(np.asarray(im),end,power,soft=soft,compensation=compensation)
+    return np.rint(65535*pixels).astype(np.uint16)
+
+
+def preview(c,**settings):
+    return _preview(c,**settings)[0]
+
+
+def plain_positive(c):
+    """Invert the decoded luminance without estimating film or tone settings."""
+    im=Image.fromarray(c.linear.astype("float32",copy=False))
+    im.thumbnail((TW,TH),Image.Resampling.BOX)
+    linear=np.clip(np.asarray(im)/65535,0,1)
+    srgb=np.where(linear<=.0031308,12.92*linear,1.055*linear**(1/2.4)-.055)
+    return np.rint(65535*(1-srgb)).astype(np.uint16)
+
+
+def _preview(c,*,auto_frame=True,perspective=True,straighten=True,soft=True,compensation=100):
+    if auto_frame and getattr(c,"heif",False):
+        framed=heif.auto_frame(c)
+        if framed is not c:
+            c=framed
+            try:
+                pixels=phone_preview(c,perspective,straighten,soft,compensation)
+            except ValueError:
+                pixels=None
+            if pixels is not None:
+                return pixels,False
+        return plain_positive(c),True
     # Sum linear Bayer samples, then downsample transmission before the logarithm.
     signal=sum(bw.planes(c))
     im=Image.fromarray(signal.astype('float32',copy=False))
@@ -62,22 +114,22 @@ def preview(c):
     # Ignore borders for endpoint estimation only. Keep the entire frame.
     y,x=int(h*.06),int(w*.06)
     inside=t[y:h-y,x:w-x]
-    low,high=np.percentile(inside,[.3,99.7])
+    high=np.percentile(inside,99.7)
     if high<=1:
         raise ValueError('Insufficient signal')
-    low=max(1.,low)
-    span=max(.25,float(np.log10(high/low)))
     d=-np.log10(np.maximum(t,1.)/high)
-    return np.rint(65535*np.clip(d/span,0,1)).astype(np.uint16)
+    span=max(.25,bw.adaptive_white(d[y:h-y,x:w-x],upper=99.7))
+    power=bw.auto_midtones(float(np.median(d[y:h-y,x:w-x])),span)
+    return np.rint(65535*np.clip(d/span,0,1)**power).astype(np.uint16),False
 
 
-def proof(path):
+def proof(path,**settings):
     try:
         version=stamp(path)
-        pixels=preview(bw.read(path))
+        pixels,plain=_preview(bw.read(path),**settings)
         if version!=stamp(path):
             raise ValueError('File changed during loading')
-        return Proof(path,pixels,stamp=version)
+        return Proof(path,pixels,stamp=version,plain=plain)
     except Exception as exc:
         return Proof(path,None,str(exc) or 'Unable to read image')
 
@@ -129,7 +181,7 @@ def page(items,folder,offset,total,white=False):
         x,y=tile(i)
         draw.text((x,y+4+TH),f'{offset+i+1:02}',font=number,fill=index)
         gap=max(68,round(draw.textlength(str(offset+i+1),font=number))+18)
-        draw.text((x+gap,y+4+TH),fit(draw,item.path.name,small,TW-gap),font=small,fill=filename)
+        draw.text((x+gap,y+4+TH),fit(draw,item.caption,small,TW-gap),font=small,fill=filename)
         if item.pixels is None:
             draw.text((x+TW//2,y+TH//2),'Preview unavailable',font=small,fill=missing,anchor='mm')
         records.append([item.path.name,list(item.stamp),list(item.pixels.shape) if item.pixels is not None else []])
@@ -141,7 +193,7 @@ def page(items,folder,offset,total,white=False):
             x+=(TW-pw)//2
             y+=(TH-ph)//2
             data[y:y+ph,x:x+pw]=item.pixels
-    return data,json.dumps(dict(schema=SCHEMA,layout=LAYOUT,items=records,rotated=items[0].rotated))
+    return data,json.dumps(dict(schema=SCHEMA,layout=LAYOUT,items=records,plain=[i for i,it in enumerate(items) if it.plain],rotated=items[0].rotated))
 
 
 def _write_pdf(stream,items,white):
@@ -265,7 +317,7 @@ def reopen(path,folder):
             pixels=data[y:y+ph,x:x+pw].copy()
             if pixels.shape!=(ph,pw):
                 raise ValueError('Incomplete contact sheet.')
-            items.append(Proof(source,pixels,stamp=tuple(version),rotated=rotated))
+            items.append(Proof(source,pixels,stamp=tuple(version),rotated=rotated,plain=i in info.get("plain",[])))
     if not any(item.pixels is not None for item in items):
         raise ValueError('No matching originals. Choose the correct source folder or rebuild the sheet.')
     return items

@@ -25,6 +25,7 @@ class Canvas(A.NSView):
         A.NSRectFill(self.bounds())
         if self.picture is None:
             return
+        A.NSBezierPath.clipRect_(self.bounds())
         self.picture.drawInRect_fromRect_operation_fraction_respectFlipped_hints_(
             self.area, A.NSZeroRect, A.NSCompositingOperationSourceOver,1,True,None)
         if self.edges:
@@ -50,18 +51,55 @@ class Canvas(A.NSView):
         w,h=self.area.size
         return min(max(p.x,x),x+w),min(max(p.y,y),y+h)
 
+    @objc.python_method
+    def zoomAt(self,e,factor):
+        if not self.owner.mode or self.owner.busy or self.pan is not None:
+            return
+        zoom=min(16,max(1,self.zoom*factor))
+        if zoom!=self.zoom:
+            self.zoom=zoom
+            p=self.convertPoint_fromView_(e.locationInWindow(),None)
+            self.fit(p,p)
+            if self.start:
+                self.mouseDragged_(e)
+
+    def scrollWheel_(self,e):
+        if e.momentumPhase():
+            return
+        delta=e.scrollingDeltaY() if e.hasPreciseScrollingDeltas() else 24*e.deltaY()
+        self.zoomAt(e,2**max(-1,min(1,delta/100)))
+
+    def magnifyWithEvent_(self,e):
+        self.zoomAt(e,1+e.magnification())
+
     def mouseDown_(self,e):
         if self.owner.mode and not self.owner.busy:
-            self.start=self.point(e)
+            if e.modifierFlags() & A.NSEventModifierFlagOption:
+                self.pan=self.convertPoint_fromView_(e.locationInWindow(),None)
+                self.moved=False
+            else:
+                self.start=self.point(e)
 
     def mouseDragged_(self,e):
-        if self.start:
+        if self.pan is not None:
+            p=self.convertPoint_fromView_(e.locationInWindow(),None)
+            self.fit(self.pan,p)
+            self.pan=p
+            self.moved=True
+        elif self.start:
             a,b=self.start
             x,y=self.point(e)
             self.mark=(min(x,a),min(y,b),abs(x-a),abs(y-b))
             self.setNeedsDisplay_(True)
 
     def mouseUp_(self,e):
+        if self.pan is not None:
+            self.pan=None
+            if not self.moved:
+                self.zoom=1
+                self.center=(.5,.5)
+                self.fit()
+            return
         if not self.start:
             return
         self.mouseDragged_(e)
@@ -74,15 +112,30 @@ class Canvas(A.NSView):
         self.owner.selected(rect)
 
     @objc.python_method
-    def fit(self):
+    def fit(self,anchor=None,destination=None):
         if self.picture is None:
             return
         width,height=self.bounds().size
         iw,ih=self.picture.size()
-        scale=min(width/iw,height/ih)
+        scale=min(width/iw,height/ih)*self.zoom
         w,h=iw*scale,ih*scale
         old=self.area
-        self.area=box((width-w)/2,(height-h)/2,w,h)
+        # Keep the image point under the gesture fixed. On resize retain the center.
+        cx,cy=self.center
+        if anchor is not None:
+            cx=(anchor.x-old.origin.x)/old.size.width
+            cy=(anchor.y-old.origin.y)/old.size.height
+        dx,dy=destination if destination is not None else (width/2,height/2)
+        def origin(offset,view,image):
+            # Allow panning on either axis at every scale. Keep a strip in reach.
+            visible=min(32.0,view/2,image/2)
+            return min(view-visible,max(visible-image,offset))
+        x,y=origin(dx-cx*w,width,w),origin(dy-cy*h,height,h)
+        self.area=box(x,y,w,h)
+        self.center=((width/2-x)/w,(height/2-y)/h)
+        if self.owner.mode:
+            self.owner.zoomHelp.setStringValue_(
+                f"{self.zoom:.2f}×    Scroll or pinch to zoom    ·    ⌥ drag to pan    ·    ⌥ click to fit")
         if old is not None:
             sx,sy=w/old.size.width,h/old.size.height
             def project(x,y):
@@ -100,7 +153,9 @@ class Canvas(A.NSView):
     @objc.python_method
     def show(self,im):
         if not self.owner.mode or not self.owner.resizingPreview:
-            self.edges=self.mark=self.start=None
+            self.edges=self.mark=self.start=self.pan=None
+            self.zoom=1
+            self.center=(.5,.5)
         stream=BytesIO()
         im.save(stream,format="PNG",compress_level=1)
         data=stream.getvalue()
@@ -156,6 +211,8 @@ class Window(NSObject):
         self.status=text("Open a negative, then select a clear area of developed film to measure film base plus fog (FB+F).",18,5,720,44)
         self.hist=add(BWHistogram.alloc().initWithFrame_(box(0,0,720,108)),18,89,720,108)
         self.hist.configure(self)
+        self.zoomHelp=text("",18,163,720,24,13)
+        self.zoomHelp.setHidden_(True)
         self.histMode=add(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,174,30),False),564,17,174,30)
         self.histMode.addItemsWithTitles_(["Histogram · Density","Histogram · Output"])
         self.histMode.setAccessibilityLabel_("Histogram mode")
@@ -209,7 +266,12 @@ class Window(NSObject):
         self.perspective=A.NSButton.checkboxWithTitle_target_action_("Auto perspective",self,"perspectiveChanged:")
         self.perspective.setState_(1)
         self.perspective.setToolTip_("Use four film edges after FB+F. Switching resets the crop and straightening.")
-        add(self.perspective,760,578,245,30)
+        add(self.perspective,760,578,148,30)
+        self.autoFrame=A.NSButton.checkboxWithTitle_target_action_("Auto frame",self,"frameChanged:")
+        self.autoFrame.setState_(1)
+        self.autoFrame.setToolTip_("Keep the film border and a small margin, then orient for landscape. Switch before selecting FB+F.")
+        add(self.autoFrame,908,578,110,30)
+        self.controls.append(self.autoFrame)
         self.controls.append(self.perspective)
         self.pick=btn("Select FB+F in image","pick",752,542,260)
         self.info=text("Use an unmarked film edge or a reference shot with the same lighting and exposure.",760,466,250,72,12)
@@ -230,16 +292,19 @@ class Window(NSObject):
         self.blackLabel=text("Black point    ΔD 0.000",760,316,250)
         self.black=slider(292,-.3,.6,0)
         self.black.setToolTip_("Set the shadow threshold. Soft clipping rounds the transition. Zero uses the measured FB+F.")
-        self.powerlabel=text("Midtones",760,262,250)
+        self.powerlabel=text("Midtones",760,262,178)
+        self.autoMid=btn("Auto","autoMidtones",938,260,74)
+        self.autoMid.setToolTip_("Estimate midtones again using the current black and white points.")
         self.power=slider(237,.4,2.5,1)
         self.endlabel=text("White point  ·  net density",760,206,250)
         self.end=slider(178,.01,4,1)
         self.soft=A.NSButton.checkboxWithTitle_target_action_("Soft clipping",self,"adjust:")
+        self.soft.setState_(1)
         self.soft.setToolTip_("Ease into black and white over 10% of the density range on each side of both points.")
         add(self.soft,760,139,126,25)
         self.controls.append(self.soft)
         self.toneReset=btn("Reset tones","resetTones",888,136,124)
-        self.toneReset.setToolTip_("Restore black to FB+F, midtones to 1.00 and white to the crop estimate.")
+        self.toneReset.setToolTip_("Restore black to FB+F and estimate white and midtones for this crop.")
         self.stats=text("Grayscale  ·  Gray Gamma 2.2",760,69,250,60,12)
         self.outputFormat=add(A.NSPopUpButton.alloc().initWithFrame_pullsDown_(box(0,0,150,30),False),752,36,150,30)
         self.outputFormat.addItemsWithTitles_(list(bw.FORMATS))
@@ -287,7 +352,7 @@ class Window(NSObject):
             self.performSelector_withObject_afterDelay_("resizePreview:",None,.15)
 
     def resizePreview_(self,s):
-        if self.c is not None and not self.busy and self.win.isVisible():
+        if self.c is not None and not self.mode and not self.busy and self.win.isVisible():
             self.resizingPreview=True
             try:
                 self.preview()
@@ -301,13 +366,17 @@ class Window(NSObject):
         self.flatButton.setHidden_(phone)
         self.flatButton.setTitle_("Flat field…" if self.flat is None else "Remove flat field")
         self.perspective.setHidden_(not phone)
+        self.autoFrame.setHidden_(not phone)
+        self.pick.setTitle_("Cancel FB+F" if self.mode=="FB+F" else "Select FB+F in image")
         for v in self.controls:
             ready=(v in (self.open,self.contacts) or (self.c is not None and v in (self.ref,self.pick,self.crop,self.reset,self.rotate))
                    or (self.d is not None and not self.mode))
             if v in (self.compCheck,self.compSlider):
                 ready=phone and self.d is not None and not self.mode and (v==self.compCheck or bool(self.compCheck.state()))
+            if v==self.autoFrame:
+                ready=phone and self.mode in (None,"FB+F") and self.f is None
             if v==self.perspective:
-                ready=phone and not self.mode
+                ready=phone and (not self.mode or (self.mode=="FB+F" and self.f is None))
             if v==self.flatButton:
                 ready=self.c is not None and not phone and not self.mode
             if v==self.method:
@@ -420,10 +489,17 @@ class Window(NSObject):
             self.status.setStringValue_(self.flat_note(self.flat,known)+" Select FB+F again.")
         self.run(work,done)
 
+    def frameChanged_(self,s):
+        if self.phoneSource is not None and self.f is None:
+            self.loaded(self.phoneSource,self.phoneSource.rotated)
+
     @objc.python_method
     def loaded(self,c,rotated=False):
-        self.c=c
         phone=getattr(c,"heif",False)
+        self.phoneSource=c if phone else None
+        if phone and self.autoFrame.state():
+            c=heif.auto_frame(c)
+        self.c=c
         self.compRow.setHidden_(not phone)
         shift=33 if phone else 0
         self.hist.setFrameOrigin_((18,89+shift))
@@ -446,7 +522,7 @@ class Window(NSObject):
         self.source_rect=self.full=self.rect=(0,0,c.linear.shape[1],c.linear.shape[0])
         self.turns=0
         self.thumbnail_key=self.thumbnail=None
-        self.original=self.pending=None
+        self.original=self.pending=self.suggestion=None
         self.angle=self.pending_angle=0.0
         self.f=self.d=self.mode=None
         self.black.setDoubleValue_(0)
@@ -459,9 +535,15 @@ class Window(NSObject):
         self.hint.setHidden_(True)
         self.negative=Image.fromarray(np.sqrt(np.clip(sum(bw.planes(c))/float(sum(c.code_range)),0,1))*255)
         self.preview()
+        if phone and c is not self.phoneSource:
+            self.select("FB+F")
+            return
         self.status.setStringValue_("Select FB+F. The negative is rotated 180° as on the contact sheet." if rotated else "Select FB+F. The full negative appears in the original sensor orientation for sampling.")
         if getattr(c,"heif",False):
-            self.status.setStringValue_("Select FB+F on the original. Auto perspective checks all four edges before cropping.")
+            note="Full scan."
+            if self.autoFrame.state():
+                note="Film border unclear · Full scan retained."
+            self.status.setStringValue_(note+" Select FB+F on a clear film edge.")
         self.update()
 
     def ref_(self,s):
@@ -555,9 +637,9 @@ class Window(NSObject):
         self.full=self.rect=(0,0,self.d.shape[1],self.d.shape[0])
         self.angle=0.0
         self.thumbnail_key=None
-        state="Perspective corrected" if active else ("No reliable skew detected" if enabled else "Perspective off")
+        state="Perspective correction applied" if active else ("Aligned or edges unclear · unchanged" if enabled else "Perspective off")
         self.info.setStringValue_(f"FB+F  ·  Film edge\nHEIF  ·  sRGB luminance\n{state}")
-        self.estimate_white(note=state+". Check the frame before cropping. FB+F uses the original image.")
+        self.estimate_white(note=state+". Check the frame before cropping. FB+F uses the uncorrected image.")
 
     @objc.python_method
     def selection_frame(self):
@@ -707,21 +789,33 @@ class Window(NSObject):
             return
         def work():
             try:
-                end=bw.estimate(data,rect)
-                msg="Tones reset to the original values for this crop." if reset else "White point estimated from the crop. Drag the black, gray or white handles below the histogram to adjust tones."
+                end,median=bw.estimate_tones(data,rect)
+                msg="Tones reset to the original values for this crop." if reset else "White point and midtones estimated from the crop. Drag the black, gray or white handles below the histogram to adjust tones."
             except ValueError as e:
-                end=1.0
+                end,median=1.0,None
                 msg=str(e)+" Temporary white point set to 1.0."
-            return end,msg,histogram_data(data,rect,end)
+            return end,median,msg,histogram_data(data,rect,end)
         def ready(result):
-            end,msg,hist=result
+            end,self.toneMedian,msg,hist=result
             self.end.setMaxValue_(max(3.0,end*1.25))
             self.end.setDoubleValue_(end)
+            self.set_auto_midtones()
             self.hist.source,self.hist.rect=data,rect
             self.hist.low,self.hist.high,self.hist.bars=hist
             self.preview()
             self.status.setStringValue_(note or msg)
         self.run(work,ready)
+
+    @objc.python_method
+    def set_auto_midtones(self):
+        power=bw.auto_midtones(self.toneMedian,self.end.doubleValue(),self.black.doubleValue(),
+                               self.film_gamma(),bool(self.soft.state()),self.compensation())
+        self.power.setDoubleValue_(power)
+
+    def autoMidtones_(self,s):
+        self.set_auto_midtones()
+        self.preview()
+        self.status.setStringValue_("Midtones estimated. Drag the gray handle to fine-tune.")
 
     def resetBlack_(self,s):
         self.black.setDoubleValue_(0)
@@ -761,6 +855,7 @@ class Window(NSObject):
         target=tuple(max(1,round(v*scale)) for v in self.canvas.bounds().size)
         hidden=bool(self.mode) or self.d is None
         self.hist.setHidden_(hidden)
+        self.zoomHelp.setHidden_(not self.mode)
         self.histMode.setHidden_(hidden)
         self.status.setFrameSize_((self.hist.frame().size.width-(0 if hidden else 180),44))
         if hidden:
@@ -811,8 +906,9 @@ class Window(NSObject):
             return
         if not self.mode and self.turns:
             im=im.transpose([None,Image.Transpose.ROTATE_90,Image.Transpose.ROTATE_180,Image.Transpose.ROTATE_270][self.turns])
-        im=im.copy()
-        im.thumbnail(target,Image.Resampling.BILINEAR)
+        if not self.mode:
+            im=im.copy()
+            im.thumbnail(target,Image.Resampling.BILINEAR)
         self.canvas.show(im.convert('L'))
 
     def save_(self,s):
@@ -895,7 +991,8 @@ if __name__=="__main__":
         assert selected.rotated==browser.rotated
         owner.loaded(bw.read(selected.path,selected.rotated),selected.rotated)
         raw=bw.read(selected.path)
-        assert np.array_equal(owner.c.linear,raw.linear[::-1,::-1] if selected.rotated else raw.linear)
+        source=owner.phoneSource or owner.c
+        assert np.array_equal(source.linear,raw.linear[::-1,::-1] if selected.rotated else raw.linear)
         assert owner.c.path==selected.path and owner.d is None and owner.rect==owner.full
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -916,7 +1013,10 @@ if __name__=="__main__":
                 if time.monotonic()>deadline:
                     raise RuntimeError("Processing timed out")
                 A.NSRunLoop.currentRunLoop().runUntilDate_(A.NSDate.dateWithTimeIntervalSinceNow_(.01))
-        owner.pick_(None)
+        if owner.phoneSource is not None and owner.c is not owner.phoneSource:
+            assert owner.mode=="FB+F" and owner.f is None
+        else:
+            owner.pick_(None)
         wait_for_processing()
         owner.win.setContentSize_((1150,760))
         assert owner.canvas.bounds().size.width==owner.hist.bounds().size.width==840
@@ -968,6 +1068,7 @@ if __name__=="__main__":
         owner.rotate_(None)
         owner.rotate_(None)
         assert owner.save.isEnabled()
+        automatic=owner.power.doubleValue()
         before=(owner.rect,owner.angle,owner.turns,owner.hist.points,owner.hist.high)
         base=owner.f.copy()
         owner.black.setDoubleValue_(-.1)
@@ -977,11 +1078,17 @@ if __name__=="__main__":
         owner.toneReset.performClick_(None)
         wait_for_processing()
         assert before==(owner.rect,owner.angle,owner.turns,owner.hist.points,owner.hist.high)
-        assert owner.power.doubleValue()==1 and owner.black.doubleValue()==0
+        assert owner.power.doubleValue()==automatic and owner.black.doubleValue()==0
+        owner.power.setDoubleValue_(1.5)
+        owner.autoMid.performClick_(None)
+        assert owner.power.doubleValue()==automatic
         assert np.array_equal(base,owner.f)
         print(owner.scan.stringValue(),owner.headroom.stringValue())
         print(owner.info.stringValue(),owner.stats.stringValue())
-        if "--soft" in sys.argv:
+        assert owner.soft.state()
+        owner.soft.performClick_(None)
+        assert not owner.soft.state()
+        if "--hard" not in sys.argv:
             owner.soft.performClick_(None)
             assert owner.soft.state()
         if "--black" in sys.argv:

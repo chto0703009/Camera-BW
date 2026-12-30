@@ -227,11 +227,44 @@ def density_samples(d, rect):
     return np.median(tiles, axis=(1,3))
 
 
-def estimate(d, rect):
-    endpoint = float(np.percentile(density_samples(d,rect),99.9))
+def adaptive_white(samples, upper=99.9):
+    """Limit a sparse highlight tail while retaining broad bright areas."""
+    median, p95, p99, peak = np.percentile(samples,[50,95,99,upper])
+    # Allow one more midtone-to-highlight interval above p95. Leave some
+    # headroom even on flat frames and never go below the top 1% boundary.
+    limit = max(p99, p95 + max(.10, p95 - median))
+    return float(min(peak,limit))
+
+
+def estimate_tones(d, rect):
+    samples=density_samples(d,rect)
+    endpoint = adaptive_white(samples)
     if not .01 < endpoint < 5.99:
         raise ValueError("Unable to estimate the white point. Check FB+F and crop out black borders.")
-    return endpoint
+    return endpoint,float(np.median(samples))
+
+
+def estimate(d,rect):
+    return estimate_tones(d,rect)[0]
+
+
+def auto_midtones(median,white,black=0.,film_gamma=None,soft=False,compensation=0):
+    """Balance the automatic exponent against the HEIF curve’s midtone lift."""
+    if median is None or not black < median < white:
+        return 1.
+    tone=float(_invert(median,white,1.,black,film_gamma,soft))
+    if not 0 < tone < 1:
+        return 1.
+    power=float(np.clip(math.log(.5)/math.log(tone),.72,1.35))
+    # Keep one quarter of the suggested lift without changing darkening.
+    if power<1:
+        power=1-(1-power)*.25
+    if compensation:
+        # The reference HEIF uses 1.25 at full compensation. Ease the
+        # correction out for dark frames and when compensation is reduced.
+        weight=compensation/100 * float(np.clip((tone-.20)/.20,0,1))
+        power+=weight*max(0.,1.25-power)
+    return round(power,2)
 
 
 DEFAULT_FILM_GAMMA = .60
@@ -521,6 +554,13 @@ def _base_candidates(signal, phone=False):
     sides=(norm,norm[:,::-1],norm.T,norm.T[:,::-1])
     if phone and min(h,w)>=160:
         lines=[heif.edge_line(density(v)) for v in sides]
+        if sum(line is not None for line in lines)<3:
+            # A dark holder can dominate the side strips after auto framing.
+            # Retry with a bright percentile, retaining all sample checks.
+            bright=float(np.percentile(signal,99))
+            if bright>anchor:
+                sides=tuple(v/bright for v in views)
+                lines=[heif.edge_line(density(v)) for v in sides]
     else:
         lines=[_base_edge(v) for v in sides]
     if sum(line is not None for line in lines)<3:

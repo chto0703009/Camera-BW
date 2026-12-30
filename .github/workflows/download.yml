@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag (for example v0.17.0)
+        description: Release tag (for example v0.2.0)
         required: true
         type: string
       publish:

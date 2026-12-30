@@ -1,6 +1,8 @@
-# Install Camera-BW on macOS
+# Install Camera-BW 0.2.0 on macOS
 
 Camera-BW runs on Apple Silicon and Intel Macs with macOS 13 Ventura or later. Python and the RAW reader are included.
+
+Version 0.2.0 supersedes 0.16.3 despite its lower version number. After replacing the previous app, check that the title bar shows 0.2.0.
 
 1. Download the **Universal DMG** from [Camera-BW releases](https://github.com/chto0703009/Camera-BW/releases/latest).
 2. Quit any running copy of Camera-BW. Open the DMG and drag **Camera-BW** into **Applications**.

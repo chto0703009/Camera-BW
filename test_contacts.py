@@ -20,6 +20,18 @@ class ContactTests(unittest.TestCase):
             (self.folder/name).touch()
         self.assertEqual([p.name for p in c.raw_files(self.folder)],['Scan_2.cr2','Scan_10.CR2'])
 
+    def test_sparse_reflection_on_proof(self):
+        signal=np.tile(np.linspace(5000,30000,400,dtype=np.float32),(400,1))
+        normal=c.preview(SimpleNamespace(linear=signal))
+        signal[100:120,100:130]=20
+        proof=c.preview(SimpleNamespace(linear=signal))
+        # Compare with the previous fixed percentile for this same gradient.
+        high=np.percentile(signal[24:-24,24:-24],99.7)
+        old=65535*np.log10(high/signal[200,200])/np.log10(high/20)
+        self.assertGreater(proof[100,100],2*old)
+        self.assertLessEqual(proof[100,100],normal[100,100])
+        self.assertEqual(proof[55,55],65535)
+
     def test_uncropped(self):
         mosaic=np.full((120,200),3000,dtype='float32')
         mosaic[:20]*=.25
@@ -29,12 +41,42 @@ class ContactTests(unittest.TestCase):
         self.assertEqual(a.dtype,np.uint16)
         self.assertGreater(a[0,10],a[-1,10])
 
+    def test_no_fbf_plain_positive(self):
+        image=np.full((800,600),65535*.25,np.float32)
+        scan=SimpleNamespace(linear=image,heif=True)
+        proof,plain=c._preview(scan)
+        self.assertTrue(plain)
+        expected=round(65535*(1-(1.055*.25**(1/2.4)-.055)))
+        np.testing.assert_allclose(proof,expected,atol=1)
+        np.testing.assert_array_equal(proof,c.preview(scan,soft=False,compensation=0))
+        image.fill(0)
+        image[120:680,100:500]=40000
+        framed,plain=c._preview(scan)
+        self.assertTrue(plain)
+        np.testing.assert_array_equal(framed,c.plain_positive(c.heif.auto_frame(scan)))
+
+    def test_phone_frame_and_fallback(self):
+        image=np.zeros((1600,1000),np.float32)
+        image[250:1350,150:850]=63000
+        scan=SimpleNamespace(linear=image,heif=True)
+        proof=c.preview(scan)
+        self.assertGreater(proof.shape[1],proof.shape[0])
+        full=c.preview(scan,auto_frame=False)
+        self.assertGreater(full.shape[0],full.shape[1])
+        image[280:1320,180:820]=16000
+        image[400:900,300:700]=32000
+        proof=c.preview(scan)
+        self.assertEqual(proof.dtype,np.uint16)
+        self.assertGreater(proof.shape[1],proof.shape[0])
+        self.assertGreater(proof[40,50],proof[proof.shape[0]//2,proof.shape[1]//3])
+
     def test_multipage(self):
         items=[]
         for i in range(37):
             path=self.folder/f'Bild_{i}.CR2'
             path.touch()
             items.append(c.Proof(path,np.full((180,120),i*1500,dtype='uint16'),stamp=c.stamp(path)))
+        items[0].plain=True
         out=self.folder/'sheet.pdf'
         c.save(out,items)
         reader=PdfReader(out)
@@ -47,6 +89,7 @@ class ContactTests(unittest.TestCase):
         items[3].path.write_bytes(b'changed')
         restored=c.reopen(out,self.folder)
         self.assertEqual(len(restored),37)
+        self.assertTrue(restored[0].plain)
         for i,item in enumerate(restored):
             if i in (2,3):
                 self.assertIsNone(item.pixels)

@@ -1,5 +1,62 @@
 # Camera-BW release notes
 
+## 0.2.0
+
+This release follows 0.16.3 and includes the changes tested in local builds 0.16.4 through 0.16.15.
+
+- Zoom up to 16× during FB+F selection and cropping. Option-drag to pan in any direction and Option-click to center the image.
+- Open supported HEIF scans in landscape with a small film border. Review the suggested FB+F sample and apply perspective correction.
+- Estimate white and midtones for each crop, with less influence from small reflections. Soft clipping starts enabled.
+- Apply automatic adjustments on new contact sheets or use **Apply Auto** to update an existing sheet. HEIF previews marked **No auto** use a plain positive when automatic conversion fails.
+
+## 0.16.15
+
+- Darken automatic midtones for compensated HEIF images and contact sheets.
+
+## 0.16.14
+
+- Reduce automatic midtone lift. Show a plain positive marked No auto when automatic HEIF conversion fails on a contact sheet.
+
+## 0.16.13
+
+- Reduce automatic midtone lift by a third. Apply Auto updates existing contact sheets from matching originals.
+
+## 0.16.12
+
+- Estimate midtones after FB+F and cropping and on new contact sheets. Click Auto to recalculate.
+
+## 0.16.11
+
+- Limit the influence of sparse highlights on automatic white in conversions and new contact sheets.
+
+## 0.16.10
+
+- Apply automatic framing and conversion to HEIF proofs on new contact sheets and PDFs.
+
+## 0.16.9
+
+- Start with Soft clipping enabled.
+
+## 0.16.8
+
+- Propose a clear FB+F sample immediately after Auto frame. Retry edge detection when dark holders obscure the film base estimate.
+
+## 0.16.7
+
+- Auto frame opens HEIC and HEIF negatives in landscape with a small margin around the film.
+
+## 0.16.6
+
+- Auto perspective detects film edges farther inside phone scans and corrects small, consistent rotations.
+
+## 0.16.5
+
+- Pan in all directions with either Option key at every zoom level in FB+F and Crop.
+
+## 0.16.4
+
+- Zoom and pan while selecting FB+F or Crop.
+
 ## 0.16.3
 
 - Switch between interactive Density and rendered Output histograms without changing the inversion method.

@@ -28,14 +28,15 @@ BULLETS = {'**Green**': '#13704A', '**Orange**': '#BB6000', '**Red**': '#B5332A'
 
 # Page theme, text size, space between paragraphs and README sections.
 PAGES = [
-    ('GETTING STARTED', 10, 10, ('Getting started', 'Resize and full screen', 'Quick start')),
-    ('FILM BASE AND FRAMING', 10.8, 10, ('Suggested film base plus fog', 'Straightening and cropping')),
+    ('GETTING STARTED', 9.8, 8, ('Getting started', 'Resize and full screen', 'Quick start')),
+    ('FILM BASE AND FRAMING', 10.3, 9, ('Suggested film base plus fog', 'Straightening and cropping')),
     ('FLAT FIELD', 11.5, 10, ('Flat field',)),
-    ('TONES AND DENSITY', 9.9, 7, ('Interactive histogram', 'Black and white points', 'Inversion method')),
+    ('TONES AND DENSITY', 11.5, 13, ('Interactive histogram',)),
+    ('INVERSION', 11.5, 12, ('Black and white points', 'Inversion method')),
     ('FULL RESOLUTION', 11.5, 15, ('RAW processing', 'Example 903')),
     ('DEVELOPMENT AND DISTRIBUTION', 11.5, 15, ('Development', 'About', 'Universal disk image')),
     ('SCAN EXPOSURE', 12, 15, ('Scan exposure check',)),
-    ('CONTACT SHEETS', 11.2, 15, ('Contact sheets',)),
+    ('CONTACT SHEETS', 10.8, 12, ('Contact sheets',)),
 ]
 # The cover replaces these sections with its own text.
 OMITTED = {'Why Camera-BW?', 'Photographing the negative'}

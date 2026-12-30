@@ -36,12 +36,64 @@ def read(path, rotated=False):
                            code_range=(65535,)*4)
 
 
+def film_bounds(signal):
+    """Locate a bright film border against a dark holder, before FB+F."""
+    h,w=signal.shape
+    if min(h,w)<160:
+        return None
+    peak=np.percentile(signal[::max(1,h//500),::max(1,w//500)],99)
+    if peak<64:
+        return None
+
+    def edge(view):
+        n,m=view.shape
+        rows=view[np.linspace(.08*n,.92*n,400).astype(int),:int(.46*m)]
+        k=max(2,round(.0015*m))
+        bright=rows>.22*peak
+        hit=bright[:,:-k] & bright[:,k:]
+        x=hit.argmax(axis=1)
+        # Reject isolated reflections and edges lacking a dark outer margin.
+        valid=hit.any(axis=1) & (x>=2*k)
+        i=np.arange(len(x))
+        valid &= (rows[i,np.maximum(0,x-16*k)]<.10*peak)
+        central=valid[130:270]
+        if central.mean()<.80:
+            return None
+        median=np.median(x[130:270][central])
+        keep=valid & (abs(x-median)<.045*m)
+        if keep[130:270].mean()<.75:
+            return None
+        return int(np.percentile(x[keep],2))
+
+    sides=[edge(v) for v in (signal,signal[:,::-1],signal.T,signal.T[:,::-1])]
+    if None in sides:
+        return None
+    l,r,t,b=sides
+    margin=round(.02*min(w-l-r,h-t-b))
+    return max(0,l-margin),max(0,t-margin),min(w,w-r+margin),min(h,h-b+margin)
+
+
+def auto_frame(scan):
+    """Return a lossless landscape view, retaining the original for opt-out."""
+    bounds=film_bounds(scan.linear)
+    if bounds is None:
+        return scan
+    x,y,r,b=bounds
+    pixels=scan.linear[y:b,x:r]
+    if pixels.shape[0]>pixels.shape[1]:
+        pixels=np.rot90(pixels)
+    return SimpleNamespace(**{**vars(scan),"linear":pixels})
+
+
 def edge_line(view):
     """Fit x = slope*y + offset to sustained base-to-image transitions."""
     n,m = view.shape
     y = np.linspace(.22*n,.78*n,min(n//2,420)).astype(int)
     k = max(2,round(.002*m))
-    strip = view[y,:round(.30*m)]
+    # Phone scans may include a wide surround, especially along the long axis.
+    # Search deeper only behind a dark surround to avoid interior scene edges.
+    surround = np.median(view[y,:max(1,round(.04*m))]) > .3
+    strip = view[y,:round((.36 if surround else .30)*m)]
     hit = ((np.abs(strip[:,:-4*k]) < .07) & (np.abs(strip[:,k:-3*k]) < .07)
            & (strip[:,2*k:-2*k] > .10) & (strip[:,3*k:-k] > .10)
            & (strip[:,4*k:] > .10))
@@ -86,10 +138,14 @@ def corners(d):
     relative = quad/[w,h]
     if np.any((relative < .002) | (relative > .998)):
         return None
-    # Skip already square or merely rotated frames. Straighten handles rotation.
+    # A rotated frame with wide margins can be outside Crop's search area.
+    # Require consistent tilt on at least three edges before correcting it.
+    slopes = np.array([left[0],right[0],-top[0],-bottom[0]])
+    tilt = np.median(slopes)
+    rotated = abs(tilt) >= .002 and np.count_nonzero(abs(slopes-tilt) < .0035) >= 3
     skew = max(abs(left[0]-right[0]),abs(top[0]-bottom[0]),
                abs(sum(p[0] for p in (left,right,top,bottom))/2))
-    if skew < .006:
+    if skew < .006 and not rotated:
         return None
     return quad
 

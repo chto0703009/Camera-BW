@@ -1,8 +1,10 @@
-# Camera-BW 0.16.3
+# Camera-BW 0.2.0
 
 [![Download Camera-BW for macOS](https://img.shields.io/badge/Download%20Camera--BW%20for%20macOS-0969da?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/chto0703009/Camera-BW/releases/latest/download/Camera-BW-Universal.dmg)
 
 Camera-BW turns camera scans of black-and-white film into positive photographs on macOS. Make a PDF contact sheet for a roll, double-click a frame to open the original scan, and export a grayscale JPEG or 8-bit or 16-bit TIFF.
+
+Version 0.2.0 follows 0.16.3. If Finder reports that the installed copy is newer, check the version in the title bar before replacing it.
 
 ## Why Camera-BW?
 
@@ -52,18 +54,20 @@ A VALOI holder and a CS-LITE set to white light are one example. The exact lamp 
 
 Drag an edge or corner to resize the main window or contact sheet. Click the green window button or press **Control–Command–F** to enter or leave full screen. The preview refits after resizing. The histogram and selection boxes follow the preview. Changing window size leaves the crop and exported pixel dimensions unchanged.
 
+While selecting FB+F or Crop, scroll or pinch over the detail you want to inspect. Zoom ranges from 1× (fit) to 16×. Hold either Option key and drag in any direction, even at 1×. Option-click to center and fit the image again. Drag without Option to select. Zoom affects only the view.
+
 ## Quick start
 
 1. Click **Open scan…** and select a scan of your negative.
-2. Choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
+2. After successful Auto frame, FB+F selection opens automatically. Otherwise choose **Select FB+F in image**. Check the yellow sample and click **Use FB+F**, or drag over a clear, even area of developed film. Avoid edge markings, perforations and direct light. FB+F means film base plus fog.
 3. For RAW only, click **Separate FB+F…**. Use the same developed film, camera, image size, lighting, ISO, shutter speed and aperture. The app samples the central half of the reference width and height. If a manual lens reports no aperture, verify that both scans used the same setting.
 4. Click **Crop**. Inspect the yellow frame and choose **Use crop**, or drag your own rectangle. Click **Crop** again to cancel. Use **Turn 90°** to rotate the result clockwise.
-5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000), the midtone exponent to 1.00 and white to the original estimate for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
+5. Check the positive. FB+F sets black. **Reset tones** restores black to FB+F (ΔD 0.000) and recalculates white and midtones for the current crop. It preserves FB+F selection, cropping, straightening and rotation. Drag the white handle to fine-tune highlights. Increase **White point** to retain more highlight detail. A higher **Midtone exponent** darkens midtones.
 6. Select **TIFF 16-bit** (default), **TIFF 8-bit** or **JPEG** (8-bit, quality 95) next to **Save…**, then save. Confirm **Replace** to overwrite an existing export. Each single-channel image embeds the Gray Gamma 2.2 profile. Keep this profile when opening the file in Photoshop. The 360 ppi tag does not resample the image.
 
 ## Suggested film base plus fog
 
-The teal lines show the estimated boundaries of the exposed frame. The yellow rectangle shows one continuous area of clear film outside the frame. Check for edge markings, perforations, holder shadows and stray light before accepting. Click **Select FB+F in image** again to cancel. A manual selection immediately replaces the proposed rectangle. If no proposal appears, select a patch manually or use a separate reference.
+The teal lines show the estimated boundaries of the exposed frame. The yellow rectangle shows one continuous area of clear film outside the frame. Check for edge markings, perforations, holder shadows and stray light before accepting. Click **Cancel FB+F** to leave selection without accepting. A manual selection immediately replaces the proposed rectangle. If no proposal appears, select a patch manually or use a separate reference.
 
 The detector follows the orientation selected on the contact sheet. It requires a supported transition on at least three sides, then compares intact rectangles near the observed edges. Each rectangle must contain at least 256 Bayer cells. It checks all four channels independently. Pixel CV is the standard deviation divided by the mean. Tile CV compares local means across the rectangle, using tiles of roughly 8 × 8 cells.
 
@@ -83,13 +87,19 @@ Each Bayer channel is measured as medians of tiles of about 128 × 128 cells and
 
 ## Straightening and cropping
 
-For **HEIC and HEIF**, include all four film edges and sample FB+F in the image. **Auto perspective** is on by default. After FB+F it estimates the frame proportions from opposite edges and rectifies a tilted view before cropping. If the edges or skew are uncertain, the image stays unchanged. Clear the checkbox to see the original geometry. Changing the setting resets the crop, fine rotation and white point. It cannot correct lens distortion or curled film. **Straighten** is a separate option for small rotations. After you select FB+F, **Crop** estimates tilt from the inner film edges. At least three reliable edges must agree. For angles from 0.05° to 3°, the app rotates the original floating-point density data using bicubic interpolation before calculating the proposed crop. This corrects the film angle independently of the orientation of the subject.
+**Auto frame** opens HEIC and HEIF scans in landscape when all four outer edges are visible against a dark surround. It keeps the film border plus about 2% of the shorter film dimension on each side and rotates tall frames 90° counterclockwise. If detection fails, the entire scan is retained. Uncheck Auto frame before FB+F for the original framing. The source file stays unchanged.
+
+For **HEIC and HEIF**, include all four film edges and sample FB+F in the image. **Auto perspective** is on by default. After FB+F it estimates the frame proportions from opposite edges and rectifies a tilted view before cropping. It also aligns slightly rotated frames with wide margins when the edges agree. If the frame is already aligned or the edges are uncertain, the image stays unchanged. Clear the checkbox to see the original geometry. Changing the setting resets the crop, fine rotation and white point. It cannot correct lens distortion or curled film.
+
+**Straighten** is a separate option for small rotations. After you select FB+F, **Crop** estimates tilt from the inner film edges. At least three reliable edges must agree. For angles from 0.05° to 3°, the app rotates the original floating-point density data using bicubic interpolation before calculating the proposed crop. This corrects the film angle independently of the orientation of the subject.
 
 The app looks for the transition from clear film to the denser image on all four sides. It adds a small inner margin and fits a 3:2 frame inside the result when the measured aspect ratio is within 3% of that format. Review the frame before accepting it.
 
-If only three edges are visible, the app leaves a small margin on the fourth side. With fewer edges, draw a frame manually. The app checks manual selections against available film bounds, the sensor limits and any empty corners after straightening. It leaves two pixels for interpolation when rotating. The status line reports any adjustments in pixels. **Reset** restores the full frame without fine rotation.
+If only three edges are visible, the app leaves a small margin on the fourth side. With fewer edges, draw a frame manually. The app checks manual selections against available film bounds, the sensor limits and any empty corners after straightening. It leaves two pixels for interpolation when rotating. The status line reports any adjustments in pixels. **Reset** removes the crop and fine rotation. Auto frame and Auto perspective keep their current settings.
 
 ## Interactive histogram
+
+After FB+F and each crop, Camera-BW estimates midtones from the median image density. It limits automatic brightening and keeps the exponent between 0.93 and 1.35. With full HEIF compensation the automatic exponent rises toward 1.25 to offset the curve’s midtone lift. This effect tapers off for dark frames and lower compensation settings. New contact sheets use the same rule. Click **Auto** beside the midtones to recalculate after changing the black point, white point or inversion method.
 
 After selecting FB+F, drag the handles below the preview. Black sets the shadow cutoff, white sets the highlight cutoff, and gray selects the density rendered as 50% gray. Drag gray left to brighten midtones or right to darken them. Double-click gray to reset the exponent to 1. The sidebar follows the histogram from left to right. **Black point** is at the top, **Midtone exponent** in the middle and **White point** at the bottom. The sliders and handles stay synchronized.
 
@@ -101,13 +111,15 @@ After selecting FB+F, drag the handles below the preview. Black sets the shadow 
 
 **Black point** starts at ΔD 0.000 for each RAW, using FB+F as the reference. Move left to lift shadows or right to deepen blacks. Black and White show the percentages clipped to each limit. **Reset black** returns to zero and preserves the white point and midtone exponent.
 
-The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 ΔD below white. Lowering white can therefore lower black. The unadjusted white point uses the 99.9th percentile of 4 × 4 block medians, ignoring the outer 5% on each side.
+The slider spans −0.300 to +0.600 ΔD. Its upper limit stays at least 0.001 ΔD below white. Lowering white can therefore lower black.
 
-**Soft clipping** (off by default) rounds the transition to black and white in both methods. It retains detail just beyond each point and leaves the middle 80% of the density range unchanged. Histogram shading follows the new clipping limits.
+Automatic white starts at the 99.9th percentile of 4 × 4 block medians, ignoring the outer 5% on each side. To reduce the influence of small reflections, the estimate is capped at the 95th percentile plus the distance from the median to that percentile (at least 0.10 ΔD). The cap never falls below the 99th percentile. Contact sheets use the same limit. RAW proofs start at the 99.7th percentile of thumbnail densities. Check White % and raise the white point when highlight detail matters.
+
+**Soft clipping** (on by default) rounds the transition to black and white in both methods. It retains detail just beyond each point and leaves the middle 80% of the density range unchanged. Histogram shading follows the new clipping limits.
 
 ## Inversion method
 
-Use the menu below the histogram to compare **Density** (the default) with **Linear inversion**. Both use the same FB+F, crop, black point and white point. The gray handle tracks 50% gray. For HEIC and HEIF, **HEIF compensation** starts at 100%. It lifts shadows and midtones after either inversion using a curve fitted to one iPhone 16 Plus negative and its Valoi 915 scan. Adjust the strength from 0 to 100% or clear the checkbox to bypass it without losing the setting. Preview and exports use the same strength. RAW and contact sheets are unaffected.
+Use the menu below the histogram to compare **Density** (the default) with **Linear inversion**. Both use the same FB+F, crop, black point and white point. The gray handle tracks 50% gray. For HEIC and HEIF, **HEIF compensation** starts at 100%. It lifts shadows and midtones after either inversion using a curve fitted to one iPhone 16 Plus negative and its Valoi 915 scan. Adjust the strength from 0 to 100% or clear the checkbox to bypass it without losing the setting. Preview and exports use the same strength. RAW images are unaffected.
 
 **Film gamma** is enabled only for **Linear inversion** and sets the assumed slope of the film curve. Adjust it from 0.20 to 1.60. **Reset gamma** returns to 0.60, a starting estimate for the film. **Reset tones** preserves film gamma. The method and gamma stay selected as you open other scans until you quit.
 
@@ -170,14 +182,18 @@ Trial settings assume a linear response and an unchanged light source, aperture 
 
 ## Contact sheets
 
-Click **Contact sheet…** and then **Choose folder…**. The browser lists supported RAW and HEIF files directly in the folder in natural filename order. It skips hidden files and subfolders. Each frame appears in its original sensor orientation, including borders. You can select a frame as soon as its preview appears. **Stop** ends processing after the current file. A stopped sheet contains only the files processed so far.
+Click **Contact sheet…** and then **Choose folder…**. The browser lists supported RAW and HEIF files directly in the folder in natural filename order. It skips hidden files and subfolders. RAW proofs retain the full frame. HEIF proofs use Auto frame when enabled. You can select a frame as soon as its preview appears. **Stop** ends processing after the current file. A stopped sheet contains only the files processed so far.
 
 **Rotate 180°** turns every preview on every page, including frames still loading. Click again to undo. Filenames stay upright and in the same order. Saving preserves the displayed orientation. Opening a scan from the sheet carries the rotation through FB+F selection, cropping and export. The original file stays unchanged. For older sheets without orientation metadata, the default _Contact_Sheet_180.tif suffix indicates rotation.
 
-Use **Previous** and **Next** to browse 12 previews per screen. Double-click a thumbnail to open its source file. You can also click once to select it, then press Return or click **Open for conversion**. The main window reads the original scan with a fresh set of controls. Select FB+F and convert as usual. Click **Contact sheet…** to return to the same selection.
+Use **Previous** and **Next** to browse 12 previews per screen. Double-click a thumbnail to open its source file. You can also click once to select it, then press Return or click **Open for conversion**. The main window reads the original scan. After Auto frame, review the yellow FB+F suggestion or draw a new sample. The proof does not commit a measurement. Click **Contact sheet…** to return to the same selection.
 
 Choose **Save PDF…** or press **Command–S** in the contact sheet window. All previews go into one portrait A4 PDF, with four columns and nine rows per page. Frame 37 starts the next page. Choose **Black** (default) or **White (save ink)** in the save dialog. To print directly, use **Print A4…** or **Command–P**. Select **White print background** for a lighter print.
 
 Choose **Open sheet…**, select your Camera-BW PDF and locate the original folder. Double-click a preview to open its source. Camera-BW checks filenames, sizes and modification times and marks missing or changed files unavailable. Keep the original PDF from **Save PDF…**. Printing to PDF or editing the document may remove the information needed to reopen it. Older Camera-BW JPEG and TIFF sheets still open. Single-image exports remain available as JPEG and 8-bit or 16-bit TIFF.
 
-Each positive is a proof for identification. The app uses Bayer samples or HEIF luminance, reduces the full frame to fit 540 × 360 pixels and estimates density endpoints from each image independently. The outer 6% is excluded only from the endpoint estimate. No crop, automatic rotation, straightening or measured FB+F is applied. Perspective correction is applied only in the main window.
+New HEIF proofs use Auto frame, suggested FB+F, perspective correction, straightening and automatic cropping when supported. The sheet uses the Auto frame, Auto perspective, Straighten, Soft clipping and HEIF compensation settings at folder selection. When automatic framing, FB+F or cropping fails, a **No auto** caption marks a plain positive without HEIF compensation, soft clipping or automatic tone adjustments. Any successful framing is retained.
+
+Proofs fit 540 × 360 pixels. Open a scan to review FB+F before conversion.
+
+Click **Apply Auto** to update all pages from unchanged originals, keeping the order and rotation. Missing or changed originals are skipped. Use **Save PDF…** to save the result.

@@ -1,4 +1,4 @@
-# Camera-BW development guide
+# Camera-BW 0.2.0 development guide
 
 ## Run from a checkout
 
@@ -78,9 +78,9 @@ This replaces the selected helper in tools/bin. Check its --build-info output an
 ## Publishing an immutable macOS release
 
 1. Build with `./build_dmg.sh` from the release commit. The build writes both the versioned DMG and an identical `Camera-BW-Universal.dmg` in `dist/`.
-2. Push the release commit. Save a GitHub **draft** with a matching tag such as `v0.17.0` targeting that commit. Attach the versioned DMG, its SHA-256 file, the guide and any examples. Leave the draft unpublished.
+2. Push the release commit. Save a GitHub **draft** with a matching tag such as `v0.2.0` targeting that commit. Attach the versioned DMG, its SHA-256 file, the guide and any examples. Leave the draft unpublished.
 3. In **Actions → Publish or verify macOS release → Run workflow**, select **main**, enter the tag and check **Publish**. The workflow adds the stable filename if missing, checks both digests and publishes the draft as Latest. Leave Publish unchecked to prepare and check the draft without publishing.
 
 The README button uses the stable filename. Publishing directly in GitHub skips the pre-publication step. Both filenames must already be attached if you do that. Once published, assets and the tag are locked. Corrections require a new version.
 
-The workflow checks GitHub’s signed release attestation after publication. To verify a downloaded file yourself, run `gh release verify-asset v0.17.0 Camera-BW-Universal.dmg -R chto0703009/Camera-BW` with the actual tag. Releases through v0.16.0 predate this feature.
+The workflow checks GitHub’s signed release attestation after publication. To verify a downloaded file yourself, run `gh release verify-asset v0.2.0 Camera-BW-Universal.dmg -R chto0703009/Camera-BW` with the actual tag. Releases through v0.16.0 predate this feature.
